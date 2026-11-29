@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "**/*.ts, **/*.py, **/*.go, **/*.rs, **/*.sql"
+globs: "**/*.ts, **/*.js, **/*.mjs, **/*.cjs, **/*.py, **/*.go, **/*.rs, **/*.sql"
 description: Omnia OWASP 2025 security, concurrency, SQL migrations, and runtime reliability.
 ---
 

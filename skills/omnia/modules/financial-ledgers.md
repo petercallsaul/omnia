@@ -51,8 +51,9 @@ CREATE TABLE ledger_entries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Enforce immutability of posted ledger entries via DB trigger (no UPDATE/DELETE once posted!)
--- Corrections ALWAYS append a new reversing/adjusting transaction referencing reverses_transaction_id.
+-- Enforce immutability via DB trigger: forbid DELETE always; forbid any UPDATE when OLD.status != 'pending';
+-- when transitioning from 'pending' -> 'posted' | 'archived', forbid mutating amount_cents, account_id, direction, or currency.
+-- Corrections to posted entries ALWAYS append a new reversing/adjusting transaction referencing reverses_transaction_id.
 ```
 
 ### B. Double-Entry Validation + Ordered Locking vs Hot Omnibus Accounts

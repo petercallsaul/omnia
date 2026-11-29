@@ -57,20 +57,45 @@ import crypto from "node:crypto";
 export async function withIdempotency<T>(
   key: string,
   userId: string,
+  routeScope: string, // e.g. "POST /api/transfers" prevents cross-endpoint key collisions
   rawBody: string,
   run: () => Promise<{ status: number; body: T }>
 ) {
   const reqHash = crypto.createHash("sha256").update(rawBody).digest("hex");
+  const now = new Date();
+  const leaseCutoff = new Date(now.getTime() - 2 * 60 * 1000);
 
-  const [claimed] = await db
+  let [claimed] = await db
     .insert(idempotencyKeys)
-    .values({ key, userId, requestHash: reqHash, status: "in_progress" })
+    .values({ key, userId, routeScope, requestHash: reqHash, status: "in_progress", updatedAt: now })
     .onConflictDoNothing()
     .returning();
 
   if (!claimed) {
+    // Reclaim expired in_progress lease if a previous worker crashed mid-flight
+    [claimed] = await db
+      .update(idempotencyKeys)
+      .set({ updatedAt: now })
+      .where(
+        and(
+          eq(idempotencyKeys.key, key),
+          eq(idempotencyKeys.userId, userId),
+          eq(idempotencyKeys.routeScope, routeScope),
+          eq(idempotencyKeys.requestHash, reqHash),
+          eq(idempotencyKeys.status, "in_progress"),
+          lt(idempotencyKeys.updatedAt, leaseCutoff)
+        )
+      )
+      .returning();
+  }
+
+  if (!claimed) {
     const existing = await db.query.idempotencyKeys.findFirst({
-      where: and(eq(idempotencyKeys.key, key), eq(idempotencyKeys.userId, userId))
+      where: and(
+        eq(idempotencyKeys.key, key),
+        eq(idempotencyKeys.userId, userId),
+        eq(idempotencyKeys.routeScope, routeScope)
+      )
     });
     if (!existing) throw new ConflictError("Idempotency scope mismatch");
     if (existing.requestHash !== reqHash) {
@@ -86,13 +111,20 @@ export async function withIdempotency<T>(
     const result = await run();
     await db
       .update(idempotencyKeys)
-      .set({ status: "completed", responseStatus: result.status, responseBody: result.body })
-      .where(and(eq(idempotencyKeys.key, key), eq(idempotencyKeys.userId, userId)));
+      .set({ status: "completed", responseStatus: result.status, responseBody: result.body, updatedAt: new Date() })
+      .where(and(eq(idempotencyKeys.key, key), eq(idempotencyKeys.userId, userId), eq(idempotencyKeys.routeScope, routeScope)));
     return result;
   } catch (err) {
     await db
       .delete(idempotencyKeys)
-      .where(and(eq(idempotencyKeys.key, key), eq(idempotencyKeys.userId, userId)));
+      .where(
+        and(
+          eq(idempotencyKeys.key, key),
+          eq(idempotencyKeys.userId, userId),
+          eq(idempotencyKeys.routeScope, routeScope),
+          eq(idempotencyKeys.status, "in_progress")
+        )
+      );
     throw err;
   }
 }

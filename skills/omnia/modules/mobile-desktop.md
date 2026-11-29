@@ -81,6 +81,7 @@ class CheckoutViewModel(private val savedState: SavedStateHandle) : ViewModel() 
 
 ### C. Hardened Electron `BrowserWindow` + Preload + URL Scheme Allowlist
 ```ts
+import path from "node:path";
 import { app, BrowserWindow, shell } from "electron";
 
 export function createSafeWindow() {

@@ -94,13 +94,15 @@ const SafeHttpsUrlSchema = z
       const url = new URL(raw);
       if (url.protocol !== "https:") return false;
       if (url.username || url.password) return false;
-      const host = url.hostname.toLowerCase();
+      const host = url.hostname.toLowerCase().replace(/\.+$/, "");
+      const bareHost = host.replace(/^\[|\]$/g, "");
       if (
-        host === "localhost" ||
-        host.endsWith(".localhost") ||
-        host.endsWith(".local") ||
-        host.endsWith(".internal") ||
-        isIP(host) !== 0
+        !bareHost ||
+        bareHost === "localhost" ||
+        bareHost.endsWith(".localhost") ||
+        bareHost.endsWith(".local") ||
+        bareHost.endsWith(".internal") ||
+        isIP(bareHost) !== 0
       ) {
         return false;
       }
@@ -243,16 +245,40 @@ export async function processWebhookEventTx(
   });
 }
 
-// When handler calls external APIs: pending -> processed state machine with rollback on failure
+// When handler calls external APIs: pending -> processed state machine with lease reclaim & rollback on failure
 export async function processWebhookEvent(eventId: string, handler: () => Promise<void>) {
-  const [claimed] = await db
+  const now = new Date();
+  const staleCutoff = new Date(now.getTime() - 5 * 60 * 1000);
+
+  let [claimed] = await db
     .insert(processedWebhookEvents)
-    .values({ id: eventId, status: "pending", processedAt: new Date() })
+    .values({ id: eventId, status: "pending", processedAt: now })
     .onConflictDoNothing()
     .returning({ id: processedWebhookEvents.id });
 
   if (!claimed) {
-    return; // Already processed or currently in flight
+    // Reclaim only if a previous worker crashed while pending; never return 200 OK for live pending deliveries
+    [claimed] = await db
+      .update(processedWebhookEvents)
+      .set({ processedAt: now })
+      .where(
+        and(
+          eq(processedWebhookEvents.id, eventId),
+          eq(processedWebhookEvents.status, "pending"),
+          lt(processedWebhookEvents.processedAt, staleCutoff)
+        )
+      )
+      .returning({ id: processedWebhookEvents.id });
+
+    if (!claimed) {
+      const existing = await db.query.processedWebhookEvents.findFirst({
+        where: eq(processedWebhookEvents.id, eventId)
+      });
+      if (existing?.status === "processed") {
+        return; // Safely acknowledged duplicate
+      }
+      throw new Error(`Webhook ${eventId} is currently in flight; retry later`); // Forces 500 so Stripe retries
+    }
   }
 
   try {
@@ -262,7 +288,9 @@ export async function processWebhookEvent(eventId: string, handler: () => Promis
       .set({ status: "processed", processedAt: new Date() })
       .where(eq(processedWebhookEvents.id, eventId));
   } catch (err) {
-    await db.delete(processedWebhookEvents).where(eq(processedWebhookEvents.id, eventId));
+    await db
+      .delete(processedWebhookEvents)
+      .where(and(eq(processedWebhookEvents.id, eventId), eq(processedWebhookEvents.status, "pending")));
     throw err; // Return 500 to Stripe so webhook retry executes cleanly
   }
 }

@@ -49,6 +49,14 @@ Options:
 "@
 }
 
+function Convert-ArgValueToString {
+    param($RawVal)
+    if ($RawVal -is [System.Array]) {
+        return (($RawVal | ForEach-Object { [string]$_ }) -join ",")
+    }
+    return [string]$RawVal
+}
+
 $i = 0
 while ($i -lt $args.Count) {
     $arg = [string]$args[$i]
@@ -63,22 +71,22 @@ while ($i -lt $args.Count) {
         }
         '^(--target|-Target)$' {
             if ($i + 1 -ge $args.Count) { throw "Missing value for $arg" }
-            $Target = [string]$args[$i + 1]
+            $Target = Convert-ArgValueToString $args[$i + 1]
             $i += 2
         }
         '^(--scope|-Scope)$' {
             if ($i + 1 -ge $args.Count) { throw "Missing value for $arg" }
-            $Scope = ([string]$args[$i + 1]).ToLowerInvariant()
+            $Scope = (Convert-ArgValueToString $args[$i + 1]).ToLowerInvariant()
             $i += 2
         }
         '^(--project-dir|-ProjectDir)$' {
             if ($i + 1 -ge $args.Count) { throw "Missing value for $arg" }
-            $ProjectDir = [string]$args[$i + 1]
+            $ProjectDir = Convert-ArgValueToString $args[$i + 1]
             $i += 2
         }
         '^(--home-dir|-HomeDir)$' {
             if ($i + 1 -ge $args.Count) { throw "Missing value for $arg" }
-            $HomeDir = [string]$args[$i + 1]
+            $HomeDir = Convert-ArgValueToString $args[$i + 1]
             $i += 2
         }
         default {
@@ -97,11 +105,17 @@ if ($Scope -notin @("global", "project")) {
 }
 
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Timestamp = Get-Date -Format "yyyyMMddHHmmss"
-$BackupRoot = if ($Scope -eq "global") {
-    Join-Path $HomeDir (Join-Path ".omnia-backups" $Timestamp)
+$Timestamp = Get-Date -Format "yyyyMMddHHmmssfff"
+$BackupBase = if ($Scope -eq "global") {
+    Join-Path $HomeDir ".omnia-backups"
 } else {
-    Join-Path $ProjectDir (Join-Path ".omnia-backups" $Timestamp)
+    Join-Path $ProjectDir ".omnia-backups"
+}
+$BackupRoot = Join-Path $BackupBase "${Timestamp}-$PID"
+$suffix = 1
+while (Test-Path -LiteralPath $BackupRoot) {
+    $BackupRoot = Join-Path $BackupBase "${Timestamp}-$PID-$suffix"
+    $suffix++
 }
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -129,6 +143,17 @@ function Invoke-WithRetry {
     }
 }
 
+function Test-SameResolvedPath {
+    param([string]$PathA, [string]$PathB)
+    $normA = [System.IO.Path]::GetFullPath($PathA).TrimEnd('\', '/')
+    $normB = [System.IO.Path]::GetFullPath($PathB).TrimEnd('\', '/')
+    return [string]::Equals($normA, $normB, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+if ($Scope -eq "project" -and (Test-SameResolvedPath -PathA $ProjectDir -PathB $RepoRoot)) {
+    throw "Refusing --scope project targeting the Omnia source repository itself ($RepoRoot). Pass a target workspace via --project-dir."
+}
+
 function Backup-ExistingPath {
     param([string]$DestPath)
     if (-not (Test-Path -LiteralPath $DestPath)) {
@@ -147,6 +172,9 @@ function Backup-ExistingPath {
         Write-Host "[DRY-RUN] Backup $DestPath -> $BackupDest"
         return
     }
+    if (Test-Path -LiteralPath $BackupDest) {
+        return
+    }
     $BackupParent = Split-Path -Parent $BackupDest
     if (-not (Test-Path -LiteralPath $BackupParent)) {
         New-Item -ItemType Directory -Path $BackupParent -Force | Out-Null
@@ -163,6 +191,10 @@ function Copy-FileUtf8NoBom {
     )
     if (-not (Test-Path -LiteralPath $SrcFile)) {
         throw "Source file missing: $SrcFile"
+    }
+    if (Test-SameResolvedPath -PathA $SrcFile -PathB $DestFile) {
+        Write-Host "[SKIP] Source and destination are identical: $DestFile"
+        return
     }
     if (Test-Path -LiteralPath $DestFile) {
         Backup-ExistingPath -DestPath $DestFile
@@ -195,12 +227,30 @@ function Copy-DirectoryClean {
     if (-not (Test-Path -LiteralPath $SrcDir)) {
         throw "Source directory missing: $SrcDir"
     }
+    if (Test-SameResolvedPath -PathA $SrcDir -PathB $DestDir) {
+        Write-Host "[SKIP] Source and destination skills directory are identical: $DestDir"
+        return
+    }
     if (Test-Path -LiteralPath $DestDir) {
         Backup-ExistingPath -DestPath $DestDir
     }
     if ($DryRun) {
         Write-Host "[DRY-RUN] Sync directory $SrcDir -> $DestDir"
         return
+    }
+    if (-not (Test-Path -LiteralPath $DestDir)) {
+        New-Item -ItemType Directory -Path $DestDir -Force | Out-Null
+    }
+    # Clean-replace each bundled skill directory individually so stale obsolete files are removed
+    # while unrelated custom user skills in $DestDir remain preserved.
+    $SkillDirs = Get-ChildItem -LiteralPath $SrcDir -Directory -Force
+    foreach ($sd in $SkillDirs) {
+        $destSkillDir = Join-Path $DestDir $sd.Name
+        if (Test-Path -LiteralPath $destSkillDir) {
+            Invoke-WithRetry {
+                Remove-Item -LiteralPath $destSkillDir -Recurse -Force
+            }
+        }
     }
     $SrcFull = [System.IO.Path]::GetFullPath($SrcDir).TrimEnd('\', '/')
     $Files = Get-ChildItem -LiteralPath $SrcDir -Recurse -File -Force | Where-Object {
@@ -238,16 +288,24 @@ function Copy-RuleDirectoryFiles {
 }
 
 $AllTargets = @("antigravity", "gemini-cli", "claude", "codex", "cursor", "windsurf", "devin", "copilot")
-$Requested = $Target.Split(",") | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ -ne "" }
+$Requested = @($Target.Split(",") | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ -ne "" })
+if ($Requested.Count -eq 0) {
+    throw "No valid targets specified for --target '$Target'. Allowed: $($AllTargets -join ', '), all"
+}
 if ($Requested -contains "all") {
     $ResolvedTargets = $AllTargets
 } else {
+    $Seen = @{}
+    $ResolvedTargets = @()
     foreach ($t in $Requested) {
         if ($AllTargets -notcontains $t) {
             throw "Unknown target '$t'. Allowed: $($AllTargets -join ', '), all"
         }
+        if (-not $Seen.ContainsKey($t)) {
+            $Seen[$t] = $true
+            $ResolvedTargets += $t
+        }
     }
-    $ResolvedTargets = $Requested
 }
 
 $SkillsSrc = Join-Path $RepoRoot "skills"

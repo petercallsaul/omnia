@@ -76,6 +76,17 @@ if [[ "$SCOPE" != "global" && "$SCOPE" != "project" ]]; then
   exit 2
 fi
 
+normalize_dir() {
+  local p="$1"
+  if [[ "$p" != "/" ]]; then
+    p="${p%/}"
+  fi
+  printf '%s' "$p"
+}
+
+HOME_DIR="$(normalize_dir "$HOME_DIR")"
+PROJECT_DIR="$(normalize_dir "$PROJECT_DIR")"
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TIMESTAMP="$(date +%Y%m%d%H%M%S)"
 if [[ "$SCOPE" == "global" ]]; then
@@ -83,7 +94,38 @@ if [[ "$SCOPE" == "global" ]]; then
 else
   BASE_ROOT="$PROJECT_DIR"
 fi
-BACKUP_ROOT="${BASE_ROOT}/.omnia-backups/${TIMESTAMP}"
+BACKUP_BASE="${BASE_ROOT}/.omnia-backups"
+BACKUP_ROOT="${BACKUP_BASE}/${TIMESTAMP}-$$"
+if [[ -e "$BACKUP_ROOT" ]]; then
+  _bsuf=1
+  while [[ -e "${BACKUP_ROOT}-${_bsuf}" ]]; do
+    _bsuf=$((_bsuf + 1))
+  done
+  BACKUP_ROOT="${BACKUP_ROOT}-${_bsuf}"
+fi
+
+same_resolved_path() {
+  local a="$1"
+  local b="$2"
+  local ra rb
+  if [[ -e "$a" && -e "$b" ]]; then
+    if [[ -d "$a" && -d "$b" ]]; then
+      ra="$(cd "$a" && pwd -P)"
+      rb="$(cd "$b" && pwd -P)"
+      [[ "$ra" == "$rb" ]] && return 0
+    elif [[ -f "$a" && -f "$b" ]]; then
+      ra="$(cd "$(dirname "$a")" && pwd -P)/$(basename "$a")"
+      rb="$(cd "$(dirname "$b")" && pwd -P)/$(basename "$b")"
+      [[ "$ra" == "$rb" ]] && return 0
+    fi
+  fi
+  return 1
+}
+
+if [[ "$SCOPE" == "project" ]] && same_resolved_path "$PROJECT_DIR" "$REPO_ROOT"; then
+  echo "Refusing --scope project targeting the Omnia source repository itself ($REPO_ROOT). Pass a target workspace via --project-dir." >&2
+  exit 2
+fi
 
 backup_if_exists() {
   local dest="$1"
@@ -97,6 +139,9 @@ backup_if_exists() {
       echo "[DRY-RUN] Backup $dest -> $bdest"
       return
     fi
+    if [[ -e "$bdest" ]]; then
+      return
+    fi
     mkdir -p "$(dirname "$bdest")"
     cp -R "$dest" "$bdest"
   fi
@@ -106,6 +151,10 @@ copy_file_clean() {
   local src="$1"
   local dest="$2"
   [[ -f "$src" ]] || { echo "Source file missing: $src" >&2; exit 1; }
+  if same_resolved_path "$src" "$dest"; then
+    echo "[SKIP] Source and destination are identical: $dest"
+    return
+  fi
   backup_if_exists "$dest"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[DRY-RUN] Copy $src -> $dest"
@@ -120,12 +169,26 @@ copy_skills_dir() {
   local src="$1"
   local dest="$2"
   [[ -d "$src" ]] || { echo "Skills dir missing: $src" >&2; exit 1; }
+  if same_resolved_path "$src" "$dest"; then
+    echo "[SKIP] Source and destination skills directory are identical: $dest"
+    return
+  fi
   backup_if_exists "$dest"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[DRY-RUN] Sync $src -> $dest"
     return
   fi
   mkdir -p "$dest"
+  # Clean-replace each bundled skill subdirectory so stale obsolete files are removed
+  # while preserving any unrelated user-installed custom skills in $dest.
+  local sdir sname
+  for sdir in "${src}"/*; do
+    [[ -d "$sdir" ]] || continue
+    sname="$(basename "$sdir")"
+    if [[ -e "${dest}/${sname}" ]]; then
+      rm -rf "${dest:?}/${sname}"
+    fi
+  done
   if command -v rsync >/dev/null 2>&1; then
     rsync -a --exclude='__pycache__' --exclude='*.pyc' "${src}/" "${dest}/"
   else
@@ -145,11 +208,19 @@ copy_rule_files() {
   done
 }
 
+trim_ws() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "$s"
+}
+
 ALL_TARGETS=(antigravity gemini-cli claude codex cursor windsurf devin copilot)
 RESOLVED=()
 IFS=',' read -r -a RAW_TARGETS <<< "$TARGET"
 for raw_t in "${RAW_TARGETS[@]}"; do
-  t="$(printf '%s' "$raw_t" | tr '[:upper:]' '[:lower:]' | xargs)"
+  t="$(printf '%s' "$raw_t" | tr '[:upper:]' '[:lower:]')"
+  t="$(trim_ws "$t")"
   [[ -n "$t" ]] || continue
   if [[ "$t" == "all" ]]; then
     RESOLVED=("${ALL_TARGETS[@]}")
@@ -163,8 +234,21 @@ for raw_t in "${RAW_TARGETS[@]}"; do
     echo "Unknown target '$t'. Allowed: ${ALL_TARGETS[*]}, all" >&2
     exit 2
   fi
-  RESOLVED+=("$t")
+  dup=0
+  if [[ ${#RESOLVED[@]} -gt 0 ]]; then
+    for r in "${RESOLVED[@]}"; do
+      if [[ "$r" == "$t" ]]; then dup=1; break; fi
+    done
+  fi
+  if [[ "$dup" -eq 0 ]]; then
+    RESOLVED+=("$t")
+  fi
 done
+
+if [[ ${#RESOLVED[@]} -eq 0 ]]; then
+  echo "No valid targets specified for --target '$TARGET'. Allowed: ${ALL_TARGETS[*]}, all" >&2
+  exit 2
+fi
 
 SKILLS_SRC="${REPO_ROOT}/skills"
 

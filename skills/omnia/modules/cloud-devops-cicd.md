@@ -31,11 +31,13 @@ Load this module whenever writing Dockerfiles, Kubernetes manifests, CI/CD workf
 FROM node:22-slim AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts
-COPY tsconfig.json src/ ./
-# Mount transient build-only tokens cleanly; NEVER persists in final image layers
-RUN --mount=type=secret,id=npm_token \
-    npm run build && npm prune --omit=dev
+# Mount transient .npmrc secret cleanly during install only; NEVER persisted in image layers
+RUN --mount=type=cache,target=/root/.npm \
+    --mount=type=secret,id=npmrc,target=/root/.npmrc \
+    npm ci --ignore-scripts
+COPY tsconfig.json ./
+COPY src/ ./src/
+RUN npm run build && npm prune --omit=dev
 
 FROM gcr.io/distroless/nodejs22-debian12:nonroot AS runner
 WORKDIR /app
@@ -93,7 +95,8 @@ spec:
           lifecycle:
             preStop:
               exec:
-                command: ["/bin/sh", "-c", "sleep 8"] # Wait for kube-proxy/Ingress endpoint removal
+                # Distroless lacks /bin/sh; use runtime binary directly (or /bin/sh -c "sleep 8" on slim images)
+                command: ["/nodejs/bin/node", "-e", "setTimeout(() => process.exit(0), 8000)"]
 ```
 
 ### C. SHA-Pinned Least-Privilege GitHub Actions + OIDC

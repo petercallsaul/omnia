@@ -1,5 +1,5 @@
 ---
-applyTo: "**/*.ts,**/*.py,**/*.go,**/*.rs,**/*.sql"
+applyTo: "**/*.ts,**/*.js,**/*.mjs,**/*.cjs,**/*.py,**/*.go,**/*.rs,**/*.sql"
 ---
 
 # Omnia Backend, Security, Reliability & Data Rules

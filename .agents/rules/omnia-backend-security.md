@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: ["**/*.ts", "**/*.py", "**/*.go", "**/*.rs", "**/*.sql", "**/api/**"]
+globs: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.py", "**/*.go", "**/*.rs", "**/*.sql", "**/api/**"]
 description: Omnia backend security, concurrency, database, and runtime reliability rules.
 ---
 

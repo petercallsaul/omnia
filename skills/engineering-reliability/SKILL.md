@@ -28,7 +28,10 @@ export function useRaceConditionSafeSearch<T>(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
+
+  useEffect(() => {
+    fetcherRef.current = fetcher;
+  }, [fetcher]);
 
   useEffect(() => {
     if (!query.trim()) {
@@ -150,8 +153,9 @@ export function parseSafeDate(dateInput: string | Date): Date {
   const month = Number(match[2]);
   const day = Number(match[3]);
 
-  // Verify calendar validity without silent rollover (e.g. reject 2025-02-30)
-  const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+  // Verify calendar validity without silent rollover (setUTCFullYear avoids 00xx -> 19xx mapping)
+  const calendarCheck = new Date(0);
+  calendarCheck.setUTCFullYear(year, month - 1, day);
   if (
     calendarCheck.getUTCFullYear() !== year ||
     calendarCheck.getUTCMonth() !== month - 1 ||
@@ -229,11 +233,21 @@ const WINDOWS_RESERVED_NAMES = new Set([
 ]);
 
 export function sanitizeFilename(filename: string): string {
-  const base = path.parse(filename).name.toUpperCase();
-  if (WINDOWS_RESERVED_NAMES.has(base)) {
-    return `safe_${filename}`;
+  // Replace control chars and Windows/POSIX illegal filename characters first, then strip trailing dots/spaces
+  const cleaned = filename
+    .replace(/[\x00-\x1f<>:"/\\|?*]/g, "_")
+    .replace(/[. ]+$/, "")
+    .trim();
+  if (!cleaned || cleaned === "." || cleaned === "..") {
+    return "file";
   }
-  return filename.replace(/[\<\>\:\"\/\\\|\?\*]/g, "_");
+  // Windows treats ANY extension after a reserved stem (e.g. CON.tar.gz or nul .txt) as reserved
+  const firstDotIdx = cleaned.indexOf(".");
+  const stem = (firstDotIdx === -1 ? cleaned : cleaned.slice(0, firstDotIdx)).trim().toUpperCase();
+  if (WINDOWS_RESERVED_NAMES.has(stem)) {
+    return `safe_${cleaned}`;
+  }
+  return cleaned;
 }
 ```
 
@@ -332,7 +346,11 @@ export const MonetaryMath = {
     if (!Number.isSafeInteger(centsA) || !Number.isSafeInteger(centsB)) {
       throw new Error("Cents operands must be safe integers");
     }
-    return centsA + centsB;
+    const sum = centsA + centsB;
+    if (!Number.isSafeInteger(sum)) {
+      throw new Error("Cents addition exceeds safe integer range");
+    }
+    return sum;
   },
 
   // Apply discount in integer basis points (e.g. 1500 bps = 15.00%) with BigInt half-up rounding
@@ -346,8 +364,11 @@ export const MonetaryMath = {
     const numerator = BigInt(cents) * BigInt(10000 - discountBps);
     const sign = numerator < 0n ? -1n : 1n;
     const absNum = numerator < 0n ? -numerator : numerator;
-    const rounded = sign * ((absNum + 5000n) / 10000n);
-    return Number(rounded);
+    const rounded = Number(sign * ((absNum + 5000n) / 10000n));
+    if (!Number.isSafeInteger(rounded)) {
+      throw new Error("Discounted cents exceeds safe integer range");
+    }
+    return rounded;
   },
 
   format(cents: number, currency = "USD", locale = "en-US"): string {

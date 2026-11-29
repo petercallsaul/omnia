@@ -55,13 +55,12 @@ WHERE indexrelid = 'idx_orders_user_created'::regclass;
 // Option 1: SERIALIZABLE isolation with 40001 serialization-failure retry loop
 // Option 2: Explicit pessimistic lock on parent/guard row (SELECT ... FOR UPDATE)
 await db.transaction(async (tx) => {
-  await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL SERIALIZABLE`);
   const onCall = await tx.select().from(shifts).where(eq(shifts.date, shiftDate));
   if (onCall.filter((s) => s.active).length <= 1) {
     throw new DomainError("Cannot remove last on-call engineer");
   }
   await tx.update(shifts).set({ active: false }).where(eq(shifts.id, targetShiftId));
-}); // Wrap call in retry loop for SQLSTATE 40001 & 40P01!
+}, { isolationLevel: "serializable" }); // Wrap call in retry loop for SQLSTATE 40001 & 40P01!
 ```
 
 ### C. Production SQLite Pragma Bootstrap & `BEGIN IMMEDIATE`
@@ -75,7 +74,7 @@ PRAGMA temp_store = MEMORY;
 - **Rule**: Start write transactions with **`BEGIN IMMEDIATE`** (not deferred `BEGIN`) so write locks are acquired upfront while honoring `busy_timeout`.
 
 ### D. `UUIDv7`, Keyset Pagination, Pool Sizing & Redis Hygiene
-- **Primary Keys**: Prefer **UUIDv7** (`uuidv7()`, RFC 9562 — 48-bit millisecond timestamp prefix preserves B-tree append locality) or `BIGINT GENERATED ALWAYS AS IDENTITY`.
+- **Primary Keys**: Prefer **UUIDv7** (RFC 9562 — 48-bit millisecond timestamp prefix preserves B-tree append locality; built-in `uuidv7()` in PostgreSQL 18+ or app-generated / `pg_uuidv7` on PG 14-17) or `BIGINT GENERATED ALWAYS AS IDENTITY`.
 - **Keyset Pagination (Deterministic O(log N))**:
   ```sql
   SELECT id, created_at, total_cents

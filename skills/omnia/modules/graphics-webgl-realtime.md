@@ -28,6 +28,7 @@ const MAX_FRAME_TIME = 0.25; // Clamp tab-switch / debugger pauses (never exceed
 
 let lastTimeSec = performance.now() / 1000;
 let accumulator = 0;
+let rafId = 0;
 
 function tick(nowMs: number) {
   const nowSec = nowMs / 1000;
@@ -72,6 +73,11 @@ export class ResourceTracker {
             this.track(m);
             for (const val of Object.values(m)) {
               if (val instanceof THREE.Texture) this.track(val);
+            }
+            if ("uniforms" in m && m.uniforms && typeof m.uniforms === "object") {
+              for (const u of Object.values(m.uniforms as Record<string, { value: unknown }>)) {
+                if (u?.value instanceof THREE.Texture) this.track(u.value);
+              }
             }
           }
         }

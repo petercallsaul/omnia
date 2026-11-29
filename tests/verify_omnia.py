@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,8 +15,10 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-PICTOGRAPHIC_EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0000FE0F\U0000200D]")
-ALLOWED_THIRD_PARTY_SYMBOLS = {"✓", "✗", "☐", "♪"}
+PICTOGRAPHIC_EMOJI_RE = re.compile(
+    r"[\U0001F000-\U0001FAFF\U00002300-\U000023FF\U00002600-\U000027BF\U00002B00-\U00002BFF\U0000FE0F\U0000200D\U000020E3]"
+)
+ALLOWED_THIRD_PARTY_SYMBOLS = {"✓", "✗", "☐", "♪", "🄯"}
 SECRET_OR_PATH_RE = re.compile(
     r"C:[/\\]+Users[/\\]+(?!<YOU>|you\b|data\b|user\b|username\b)|gmail\.com|sk-ant-[A-Za-z0-9_-]{16,}|sk-proj-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}",
     re.IGNORECASE,
@@ -183,6 +186,10 @@ class TestOmniaRepository(unittest.TestCase):
     def test_relative_markdown_links(self):
         docs_to_check = [
             REPO_ROOT / "README.md",
+            REPO_ROOT / "GEMINI.md",
+            REPO_ROOT / "CLAUDE.md",
+            REPO_ROOT / "AGENTS.md",
+            REPO_ROOT / ".github" / "copilot-instructions.md",
             REPO_ROOT / "skills" / "omnia" / "SKILL.md",
             REPO_ROOT / "skills" / "omnia" / "references" / "BUNDLED_SKILLS_INDEX.md",
             REPO_ROOT / "skills" / "craft-design" / "SKILL.md",
@@ -190,10 +197,16 @@ class TestOmniaRepository(unittest.TestCase):
             REPO_ROOT / "skills" / "engineering-reliability" / "SKILL.md",
             REPO_ROOT / "skills" / "herk-edit-kit" / "SKILL.md",
         ] + list((REPO_ROOT / "skills" / "omnia" / "modules").glob("*.md"))
+        docs_to_check += list((REPO_ROOT / ".agents" / "rules").glob("*.md"))
+        docs_to_check += list((REPO_ROOT / ".claude" / "rules").glob("*.md"))
+        docs_to_check += list((REPO_ROOT / ".cursor" / "rules").glob("*.mdc"))
+        docs_to_check += list((REPO_ROOT / ".windsurf" / "rules").glob("*.md"))
+        docs_to_check += list((REPO_ROOT / ".github" / "instructions").glob("*.instructions.md"))
 
         for doc in docs_to_check:
             text = doc.read_text(encoding="utf-8")
             stripped = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+            stripped = re.sub(r"`[^`\n]+`", "", stripped)
             for target in MD_LINK_RE.findall(stripped):
                 if target.startswith(("http://", "https://", "mailto:")):
                     continue
@@ -237,6 +250,8 @@ class TestOmniaRepository(unittest.TestCase):
             self.assertIn("description", meta)
             self.assertIn("globs", meta)
 
+        claude_rules = {p.name for p in (REPO_ROOT / ".claude" / "rules").glob("*.md")}
+        self.assertTrue({"omnia-core.md", "omnia-frontend.md", "omnia-backend-security.md", "omnia-data-ai.md", "omnia-mobile-desktop.md"}.issubset(claude_rules))
         for p in (REPO_ROOT / ".claude" / "rules").glob("*.md"):
             if p.name != "omnia-core.md":
                 meta = yaml.safe_load(FRONTMATTER_RE.match(p.read_text(encoding="utf-8")).group(1))
@@ -246,58 +261,191 @@ class TestOmniaRepository(unittest.TestCase):
             meta = yaml.safe_load(FRONTMATTER_RE.match(p.read_text(encoding="utf-8")).group(1))
             self.assertIn("applyTo", meta, p.name)
 
-    def test_engineering_reliability_snippets_with_node(self):
-        node_test = r"""
-        const assert = require("node:assert/strict");
-        const DECIMAL_RE = /^([+-])?(?:(\d+)(?:\.(\d*))?|\.(\d+))$/;
-        const MonetaryMath = {
-          toCents(amount) {
-            const raw = typeof amount === "number" ? (/[eE]/.test(String(amount)) && Math.abs(amount) < 1 ? amount.toFixed(12) : String(amount)) : amount;
-            const m = DECIMAL_RE.exec(raw.trim());
-            if (!m) throw new Error("bad");
-            const sign = m[1] === "-" ? -1 : 1;
-            const whole = m[2] ?? "0";
-            const frac = m[3] ?? m[4] ?? "";
-            const p = (frac + "000").slice(0, 3);
-            const c = Number(whole) * 100 + Number(p.slice(0, 2)) + (Number(p[2]) >= 5 ? 1 : 0);
-            return c === 0 ? 0 : sign * c;
-          },
-          applyDiscountBps(cents, bps) {
-            const num = BigInt(cents) * BigInt(10000 - bps);
-            const sign = num < 0n ? -1n : 1n;
-            const abs = num < 0n ? -num : num;
-            return Number(sign * ((abs + 5000n) / 10000n));
-          }
-        };
-        assert.equal(MonetaryMath.toCents(1.005), 101);
-        assert.equal(MonetaryMath.toCents("1.005"), 101);
-        assert.equal(MonetaryMath.toCents("-1.005"), -101);
-        assert.equal(MonetaryMath.applyDiscountBps(1000, 1500), 850);
+    def test_extracted_code_snippets_syntax_and_runtime(self):
+        import ast
+        import json
 
-        const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2}))?$/;
-        function parseSafeDate(input) {
-          const m = ISO_RE.exec(input.trim());
-          if (!m) throw new Error("bad iso");
-          const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
-          const chk = new Date(Date.UTC(y, mo - 1, d));
-          if (chk.getUTCFullYear() !== y || chk.getUTCMonth() !== mo - 1 || chk.getUTCDate() !== d) throw new Error("rollover");
-          return new Date(m[4] !== undefined ? input.trim() : `${input.trim()}T00:00:00.000Z`);
+        docs = [
+            REPO_ROOT / "skills" / "craft-design" / "SKILL.md",
+            REPO_ROOT / "skills" / "vibe-security" / "SKILL.md",
+            REPO_ROOT / "skills" / "engineering-reliability" / "SKILL.md",
+        ] + sorted((REPO_ROOT / "skills" / "omnia" / "modules").glob("*.md"))
+
+        fence_re = re.compile(r"```([a-zA-Z0-9_-]*)\n(.*?)```", re.DOTALL)
+        for doc in docs:
+            txt = doc.read_text(encoding="utf-8")
+            for idx, (lang, code) in enumerate(fence_re.findall(txt), 1):
+                lang_l = lang.lower()
+                if lang_l == "python":
+                    ast.parse(code, filename=f"{doc.name}#{idx}")
+                elif lang_l == "json":
+                    json.loads(code)
+
+        # Actually extract and execute real recipes from markdown files via Node stripTypeScriptTypes
+        node_runner = r"""
+        const assert = require("node:assert/strict");
+        const fs = require("node:fs");
+        const path = require("node:path");
+        const { stripTypeScriptTypes } = require("node:module");
+
+        const repoRoot = process.argv[1];
+        function extractFences(relPath, lang = "ts") {
+          const txt = fs.readFileSync(path.join(repoRoot, relPath), "utf8");
+          const re = new RegExp("```" + lang + "\\r?\\n([\\s\\S]*?)```", "g");
+          const out = [];
+          let m;
+          while ((m = re.exec(txt)) !== null) out.push(m[1]);
+          return out;
         }
-        assert.equal(parseSafeDate("2025-02-28").toISOString(), "2025-02-28T00:00:00.000Z");
-        assert.throws(() => parseSafeDate("2025-02-30"));
-        assert.throws(() => parseSafeDate("01/02/2025"));
-        assert.throws(() => parseSafeDate("2025-01-02 10:00:00"));
+        function compileSnippet(tsCode) {
+          const cleaned = tsCode
+            .replace(/^\s*import\s+[^;]+;\s*$/gm, "")
+            .replace(/\bexport\s+(?=(const|function|class|async)\b)/g, "");
+          return stripTypeScriptTypes(cleaned);
+        }
+        function evalTs(tsCode, globals, names) {
+          const js = compileSnippet(tsCode) + "\nreturn { " + names.join(", ") + " };";
+          const keys = Object.keys(globals);
+          return new Function(...keys, js)(...keys.map((k) => globals[k]));
+        }
+
+        // 1. Real skills/engineering-reliability/SKILL.md snippets
+        const erBlocks = extractFences("skills/engineering-reliability/SKILL.md", "ts");
+        const dateBlock = erBlocks.find((b) => b.includes("parseSafeDate"));
+        const winSanitizeBlock = erBlocks.find((b) => b.includes("sanitizeFilename"));
+        const moneyBlock = erBlocks.find((b) => b.includes("MonetaryMath"));
+        assert.ok(dateBlock && winSanitizeBlock && moneyBlock, "Expected blocks missing");
+
+        const er = evalTs(
+          dateBlock + "\n" + winSanitizeBlock + "\n" + moneyBlock,
+          {},
+          ["parseSafeDate", "sanitizeFilename", "MonetaryMath"]
+        );
+
+        assert.equal(er.MonetaryMath.toCents(1.005), 101);
+        assert.equal(er.MonetaryMath.toCents("1.005"), 101);
+        assert.equal(er.MonetaryMath.toCents("-1.005"), -101);
+        assert.equal(er.MonetaryMath.applyDiscountBps(1000, 1500), 850);
+        assert.throws(() => er.MonetaryMath.add(Number.MAX_SAFE_INTEGER, 1));
+
+        assert.equal(er.parseSafeDate("2025-02-28").toISOString(), "2025-02-28T00:00:00.000Z");
+        assert.equal(er.parseSafeDate("0050-01-01").getUTCFullYear(), 50);
+        assert.throws(() => er.parseSafeDate("2025-02-30"));
+        assert.throws(() => er.parseSafeDate("01/02/2025"));
+        assert.throws(() => er.parseSafeDate("2025-01-02 10:00:00"));
+        assert.throws(() => er.parseSafeDate("2025-01-15T12:00:00+99:99"));
+
+        assert.equal(er.sanitizeFilename("CON"), "safe_CON");
+        assert.equal(er.sanitizeFilename("CON.txt"), "safe_CON.txt");
+        assert.equal(er.sanitizeFilename("CON/foo"), "CON_foo");
+        assert.equal(er.sanitizeFilename("CON."), "safe_CON");
+        assert.equal(er.sanitizeFilename("con.tar.gz"), "safe_con.tar.gz");
+        assert.equal(er.sanitizeFilename("nul .txt"), "safe_nul .txt");
+        assert.equal(er.sanitizeFilename("report."), "report");
+        assert.equal(er.sanitizeFilename(".."), "file");
+        assert.equal(er.sanitizeFilename("a<b>c:d"), "a_b_c_d");
+
+        // 2. Real skills/vibe-security/SKILL.md SafeHttpsUrlSchema predicate
+        const vsBlocks = extractFences("skills/vibe-security/SKILL.md", "ts");
+        const ssrfBlock = vsBlocks.find((b) => b.includes("SafeHttpsUrlSchema"));
+        assert.ok(ssrfBlock);
+        const refineMatch = ssrfBlock.match(/\.refine\((\(raw\)\s*=>\s*\{[\s\S]*?\})\s*,/);
+        assert.ok(refineMatch, "SafeHttpsUrlSchema refine callback missing");
+        const isSafeHttpsUrl = new Function("isIP", "return (" + refineMatch[1] + ");")(require("node:net").isIP);
+        for (const bad of [
+          "http://example.com/a.png",
+          "https://user:pass@example.com/a.png",
+          "https://localhost/a.png",
+          "https://localhost./a.png",
+          "https://metadata.google.internal./",
+          "https://127.0.0.1/",
+          "https://[::1]/",
+          "https://[::ffff:169.254.169.254]/",
+        ]) {
+          assert.equal(isSafeHttpsUrl(bad), false, "Should reject SSRF URL: " + bad);
+        }
+        assert.equal(isSafeHttpsUrl("https://cdn.example.com/avatar.png"), true);
+
+        // 3. Real skills/omnia/modules/app-security.md SSRF IP & constantTimeEqual
+        const asBlocks = extractFences("skills/omnia/modules/app-security.md", "ts");
+        const ipBlock = asBlocks.find((b) => b.includes("isPrivateOrReservedIp"));
+        const ctBlock = asBlocks.find((b) => b.includes("constantTimeEqual"));
+        assert.ok(ipBlock && ctBlock);
+        const asMod = evalTs(
+          ipBlock + "\n" + ctBlock,
+          {
+            dns: require("node:dns/promises"),
+            crypto: require("node:crypto"),
+            isIPv4: require("node:net").isIPv4,
+            isIPv6: require("node:net").isIPv6,
+          },
+          ["isPrivateOrReservedIp", "assertSafeOutboundUrl", "constantTimeEqual"]
+        );
+        for (const priv of [
+          "169.254.169.254", "::ffff:169.254.169.254", "::ffff:7f00:1", "[::1]",
+          "fe80::1", "fe81::1", "febf::1234", "fc00::1", "198.18.0.1", "2001:db8::1", "ff02::1"
+        ]) {
+          assert.equal(asMod.isPrivateOrReservedIp(priv), true, "Should block private IP: " + priv);
+        }
+        assert.equal(asMod.isPrivateOrReservedIp("8.8.8.8"), false);
+        assert.equal(asMod.isPrivateOrReservedIp("2606:4700:4700::1111"), false);
+        assert.equal(asMod.constantTimeEqual("secret-token-1", "secret-token-1"), true);
+        assert.equal(asMod.constantTimeEqual("secret-token-1", "secret"), false);
+
+        // 4. Real skills/omnia/modules/financial-ledgers.md assertBalancedPerCurrency
+        const flBlocks = extractFences("skills/omnia/modules/financial-ledgers.md", "ts");
+        const balBlock = flBlocks.find((b) => b.includes("assertBalancedPerCurrency"));
+        assert.ok(balBlock);
+        const flMod = evalTs(balBlock, {}, ["assertBalancedPerCurrency"]);
+        flMod.assertBalancedPerCurrency([
+          { accountId: "a", currency: "USD", direction: "debit", amountCents: 500 },
+          { accountId: "b", currency: "USD", direction: "credit", amountCents: 500 },
+        ]);
+        assert.throws(() => flMod.assertBalancedPerCurrency([
+          { accountId: "a", currency: "USD", direction: "debit", amountCents: 500 },
+          { accountId: "b", currency: "EUR", direction: "credit", amountCents: 500 },
+        ]));
+
+        // 5. Real skills/omnia/modules/performance-caching.md XFetch shouldEarlyRefresh
+        const pcBlocks = extractFences("skills/omnia/modules/performance-caching.md", "ts");
+        const xfBlock = pcBlocks.find((b) => b.includes("shouldEarlyRefresh"));
+        assert.ok(xfBlock);
+        const pcMod = evalTs(
+          xfBlock,
+          { crypto: require("node:crypto"), cacheStore: { get: async () => null, set: async () => {} } },
+          ["shouldEarlyRefresh", "buildScopedKey", "getCachedWithStampedeProtection"]
+        );
+        assert.equal(typeof pcMod.shouldEarlyRefresh, "function");
+        assert.equal(
+          pcMod.buildScopedKey({ namespace: "p", tenantId: "t1", host: "a.com", locale: "en", authTier: "pro", resourceId: "1" })
+            !== pcMod.buildScopedKey({ namespace: "p", tenantId: "t2", host: "a.com", locale: "en", authTier: "pro", resourceId: "1" }),
+          true
+        );
         """
-        res = subprocess.run(["node", "-e", node_test], capture_output=True, text=True)
-        self.assertEqual(0, res.returncode, res.stderr)
+        res = subprocess.run(["node", "-e", node_runner, str(REPO_ROOT)], capture_output=True, text=True)
+        self.assertEqual(0, res.returncode, res.stdout + "\n" + res.stderr)
+
+    def test_generators_run_cleanly(self):
+        r1 = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "build_indexes.py")], capture_output=True, text=True)
+        self.assertEqual(0, r1.returncode, r1.stderr)
+        r2 = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "build_adapters.py")], capture_output=True, text=True)
+        self.assertEqual(0, r2.returncode, r2.stderr)
 
     def test_powershell_installer_isolated(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            home_dir = tmp_path / "home"
-            proj_dir = tmp_path / "proj"
+            home_dir = tmp_path / "my home"
+            proj_dir = tmp_path / "my project"
             home_dir.mkdir()
             proj_dir.mkdir()
+
+            # Pre-seed stale obsolete file + unrelated custom user skill to verify clean upgrade & custom preservation
+            stale_file = home_dir / ".gemini" / "config" / "skills" / "omnia" / "references" / "ALL_460_SKILLS_INDEX.md"
+            stale_file.parent.mkdir(parents=True)
+            stale_file.write_text("stale", encoding="utf-8")
+            custom_skill = home_dir / ".gemini" / "config" / "skills" / "my-custom-skill" / "SKILL.md"
+            custom_skill.parent.mkdir(parents=True)
+            custom_skill.write_text("---\nname: my-custom-skill\ndescription: custom\n---\n", encoding="utf-8")
 
             r1 = subprocess.run(
                 [
@@ -311,6 +459,8 @@ class TestOmniaRepository(unittest.TestCase):
             self.assertTrue((home_dir / ".gemini" / "config" / "GEMINI.md").is_file())
             self.assertTrue((home_dir / ".gemini" / "config" / "skills" / "omnia" / "SKILL.md").is_file())
             self.assertFalse((home_dir / ".gemini" / "GEMINI.md").exists(), "gemini-cli must stay separate by default")
+            self.assertFalse(stale_file.exists(), "Upgrade must remove obsolete stale files inside Omnia skills")
+            self.assertTrue(custom_skill.is_file(), "Unrelated user custom skills must be preserved")
 
             r2 = subprocess.run(
                 [
@@ -324,21 +474,42 @@ class TestOmniaRepository(unittest.TestCase):
             self.assertTrue(any((home_dir / ".omnia-backups").iterdir()))
             self.assertFalse((home_dir / ".gemini" / "config" / "GEMINI.md").read_bytes().startswith(b"\xef\xbb\xbf"))
 
-            r3 = subprocess.run(
+            # Test unquoted comma-separated targets via PowerShell -Command (where PS passes Object[])
+            r_unquoted = subprocess.run(
                 [
                     "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                    "-File", str(REPO_ROOT / "install.ps1"),
-                    "--target", "claude,cursor,windsurf,copilot,gemini-cli",
-                    "--scope", "project", "--project-dir", str(proj_dir), "--home-dir", str(home_dir),
+                    "-Command",
+                    f"& '{REPO_ROOT / 'install.ps1'}' --target claude,cursor,windsurf,copilot,gemini-cli --scope project --project-dir '{proj_dir}' --home-dir '{home_dir}'",
                 ],
                 capture_output=True, text=True,
             )
-            self.assertEqual(0, r3.returncode, r3.stdout + r3.stderr)
+            self.assertEqual(0, r_unquoted.returncode, r_unquoted.stdout + r_unquoted.stderr)
             self.assertTrue((proj_dir / "CLAUDE.md").is_file())
+            self.assertTrue((proj_dir / ".claude" / "rules" / "omnia-mobile-desktop.md").is_file())
             self.assertTrue((proj_dir / ".cursor" / "rules" / "omnia-core.mdc").is_file())
             self.assertTrue((proj_dir / ".windsurf" / "rules" / "omnia-core.md").is_file())
             self.assertTrue((proj_dir / ".github" / "copilot-instructions.md").is_file())
             self.assertFalse((proj_dir / ".cursor" / "rules" / "omnia-core.mdc").read_bytes().startswith(b"\xef\xbb\xbf"))
+
+            # Reject empty targets and self-targeting --scope project on REPO_ROOT cleanly
+            r_empty = subprocess.run(
+                [
+                    "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", str(REPO_ROOT / "install.ps1"),
+                    "--target", ",", "--dry-run",
+                ],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(0, r_empty.returncode)
+            r_self_ps = subprocess.run(
+                [
+                    "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", str(REPO_ROOT / "install.ps1"),
+                    "--target", "codex", "--scope", "project", "--project-dir", str(REPO_ROOT),
+                ],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(0, r_self_ps.returncode)
 
             r4 = subprocess.run(
                 [
@@ -362,22 +533,47 @@ class TestOmniaRepository(unittest.TestCase):
         r_syntax = subprocess.run([bash_exe, "-n", sh_path], capture_output=True, text=True)
         self.assertEqual(0, r_syntax.returncode, r_syntax.stderr)
 
+        r_empty = subprocess.run([bash_exe, sh_path, "--target", ",", "--dry-run"], capture_output=True, text=True)
+        self.assertNotEqual(0, r_empty.returncode)
+
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            home_dir = tmp_path / "home"
-            proj_dir = tmp_path / "proj"
+            home_dir = tmp_path / "my home"
+            proj_dir = tmp_path / "my proj"
             home_dir.mkdir()
             proj_dir.mkdir()
+
+            stale_file = home_dir / ".gemini" / "config" / "skills" / "omnia" / "references" / "ALL_460_SKILLS_INDEX.md"
+            stale_file.parent.mkdir(parents=True)
+            stale_file.write_text("stale", encoding="utf-8")
+            custom_skill = home_dir / ".gemini" / "config" / "skills" / "my-custom-skill" / "SKILL.md"
+            custom_skill.parent.mkdir(parents=True)
+            custom_skill.write_text("---\nname: my-custom-skill\ndescription: custom\n---\n", encoding="utf-8")
+
             r_exec = subprocess.run(
                 [
                     bash_exe, sh_path,
-                    "--target", "antigravity", "--scope", "global", "--home-dir", home_dir.as_posix(),
+                    "--target", "antigravity", "--scope", "global", "--home-dir", home_dir.as_posix() + "/",
                 ],
                 capture_output=True, text=True,
             )
             self.assertEqual(0, r_exec.returncode, r_exec.stdout + r_exec.stderr)
             self.assertTrue((home_dir / ".gemini" / "config" / "GEMINI.md").is_file())
             self.assertFalse((home_dir / ".gemini" / "GEMINI.md").exists())
+            self.assertFalse(stale_file.exists())
+            self.assertTrue(custom_skill.is_file())
+
+            # Rapid double/triple run on devin should create separate timestamp-pid backup dirs without nesting
+            for _ in range(3):
+                r_dev = subprocess.run(
+                    [
+                        bash_exe, sh_path,
+                        "--target", "devin", "--scope", "project", "--project-dir", proj_dir.as_posix() + "/",
+                    ],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(0, r_dev.returncode, r_dev.stdout + r_dev.stderr)
+            self.assertEqual(2, len(list((proj_dir / ".omnia-backups").iterdir())))
 
             r_proj = subprocess.run(
                 [
@@ -388,9 +584,21 @@ class TestOmniaRepository(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(0, r_proj.returncode, r_proj.stdout + r_proj.stderr)
+            self.assertTrue((proj_dir / ".claude" / "rules" / "omnia-mobile-desktop.md").is_file())
             self.assertTrue((proj_dir / ".cursor" / "rules" / "omnia-core.mdc").is_file())
             self.assertTrue((proj_dir / ".windsurf" / "rules" / "omnia-core.md").is_file())
             self.assertTrue((proj_dir / ".github" / "copilot-instructions.md").is_file())
+
+            # Self-target guard inside repo root refuses cleanly without polluting REPO_ROOT
+            r_self = subprocess.run(
+                [
+                    bash_exe, sh_path,
+                    "--target", "codex", "--scope", "project", "--project-dir", REPO_ROOT.as_posix(),
+                ],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(0, r_self.returncode)
+            self.assertFalse((REPO_ROOT / ".agents" / "skills").exists())
 
     def test_ui_ux_pro_max_standalone_suite(self):
         test_dir = REPO_ROOT / "skills" / "ui-ux-pro-max" / "scripts" / "tests"
@@ -404,7 +612,7 @@ class TestOmniaRepository(unittest.TestCase):
         for test_file in sorted(test_dir.glob("test_*.py")):
             if test_file.name in skip_monorepo:
                 continue
-            r = subprocess.run(["python", str(test_file)], capture_output=True, text=True)
+            r = subprocess.run([sys.executable, str(test_file)], capture_output=True, text=True)
             self.assertEqual(0, r.returncode, f"{test_file.name} failed:\n{r.stderr}")
 
 

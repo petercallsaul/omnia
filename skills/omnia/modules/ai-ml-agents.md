@@ -36,6 +36,7 @@ WITH lexical AS (
   SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(tsv, plainto_tsquery('english', $1)) DESC) AS r
   FROM documents
   WHERE tenant_id = $2 AND acl_groups && $3::text[] AND tsv @@ plainto_tsquery('english', $1)
+  ORDER BY ts_rank_cd(tsv, plainto_tsquery('english', $1)) DESC
   LIMIT 50
 ),
 dense AS (

@@ -59,42 +59,71 @@ import dns from "node:dns/promises";
 import { isIPv4, isIPv6 } from "node:net";
 
 function isPrivateOrReservedIp(ip: string): boolean {
-  const normalized = ip.toLowerCase();
+  const normalized = ip.toLowerCase().replace(/^\[|\]$/g, "").split("%")[0];
   if (normalized.startsWith("::ffff:")) {
-    return isPrivateOrReservedIp(normalized.slice(7));
+    const mapped = normalized.slice(7);
+    if (isIPv4(mapped)) {
+      return isPrivateOrReservedIp(mapped);
+    }
+    // Decode Node/WHATWG hex IPv4-mapped suffix (e.g. "::ffff:7f00:1")
+    const hexParts = mapped.split(":");
+    if (hexParts.length === 2) {
+      const hi = Number.parseInt(hexParts[0], 16);
+      const lo = Number.parseInt(hexParts[1], 16);
+      if (Number.isFinite(hi) && Number.isFinite(lo)) {
+        const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+        return isPrivateOrReservedIp(ipv4);
+      }
+    }
+    return true;
   }
   if (isIPv4(normalized)) {
-    const [a, b] = normalized.split(".").map(Number);
+    const [a, b, c] = normalized.split(".").map(Number);
     return (
       a === 0 || a === 10 || a === 127 ||
       (a === 169 && b === 254) || // Link-local / Cloud IMDS
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
       (a === 100 && b >= 64 && b <= 127) || // CGNAT
+      (a === 192 && b === 0 && (c === 0 || c === 2)) || // IETF protocol / TEST-NET-1
+      (a === 198 && (b === 18 || b === 19)) || // Benchmarking
+      (a === 198 && b === 51 && c === 100) || // TEST-NET-2
+      (a === 203 && b === 0 && c === 113) || // TEST-NET-3
       a >= 224
     );
   }
   if (isIPv6(normalized)) {
-    return (
-      normalized === "::" || normalized === "::1" ||
-      normalized.startsWith("fc") || normalized.startsWith("fd") || // ULA
-      normalized.startsWith("fe80:") // Link-local
-    );
+    const firstHextet = normalized.split(":")[0] || "0";
+    const firstWord = Number.parseInt(firstHextet, 16);
+    const isZero = normalized === "::" || normalized === "::1" || /^0+(:0+)*(:0+)?$/.test(normalized);
+    const isLinkLocal = firstWord >= 0xfe80 && firstWord <= 0xfebf; // Full fe80::/10 range
+    const isUniqueLocal = firstWord >= 0xfc00 && firstWord <= 0xfdff; // Full fc00::/7 range
+    const isMulticast = (firstWord & 0xff00) === 0xff00; // ff00::/8
+    const isDocPrefix = normalized.startsWith("2001:db8:") || normalized.startsWith("2001:0db8:");
+    return isZero || isLinkLocal || isUniqueLocal || isMulticast || isDocPrefix;
   }
   return true;
 }
 
-export async function assertSafeOutboundUrl(rawUrl: string): Promise<{ url: URL; address: string }> {
+export async function assertSafeOutboundUrl(rawUrl: string): Promise<{ url: URL; address: string; family: 4 | 6 }> {
   const url = new URL(rawUrl);
   if (url.protocol !== "https:" || url.username || url.password) {
     throw new Error("Blocked non-HTTPS or credentialed URL");
   }
-  const records = await dns.lookup(url.hostname, { all: true, verbatim: true });
+  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal")) {
+    throw new Error("Blocked internal or localhost hostname");
+  }
+  const records = await dns.lookup(hostname, { all: true, verbatim: true });
   if (records.length === 0 || records.some((r) => isPrivateOrReservedIp(r.address))) {
     throw new Error("Blocked private/loopback/metadata DNS resolution");
   }
-  return { url, address: records[0].address };
+  return { url, address: records[0].address, family: records[0].family as 4 | 6 };
 }
+
+// Pin the resolved IP on the outbound socket (prevents TTL=0 DNS rebinding between check & fetch)
+// With undici: new Agent({ connect: { lookup: (_host, _opts, cb) => cb(null, address, family) } })
+// Call fetch(url, { dispatcher: pinnedAgent, redirect: "manual" }) with manual redirect re-validation!
 ```
 
 ### C. JWT Hardening, OAuth 2.1 PKCE, Atomic Refresh Rotation & Timing-Safe Compare
@@ -114,8 +143,8 @@ export async function assertSafeOutboundUrl(rawUrl: string): Promise<{ url: URL;
   import crypto from "node:crypto";
 
   export function constantTimeEqual(a: string, b: string): boolean {
-    // HMAC with random/static key normalizes arbitrary lengths to fixed 32 bytes without length leak
-    const key = crypto.createHash("sha256").update("omnia-ct-compare").digest();
+    // Per-call random HMAC key normalizes arbitrary lengths to fixed 32 bytes without length or precomputation leaks
+    const key = crypto.randomBytes(32);
     const macA = crypto.createHmac("sha256", key).update(a).digest();
     const macB = crypto.createHmac("sha256", key).update(b).digest();
     return crypto.timingSafeEqual(macA, macB);

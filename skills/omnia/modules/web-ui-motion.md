@@ -119,9 +119,13 @@ export function runViewTransition(updateDom: () => void, transitionEl?: HTMLElem
   }
   if (transitionEl && name) transitionEl.style.viewTransitionName = name;
   const vt = document.startViewTransition(() => updateDom());
-  vt.finished.finally(() => {
-    if (transitionEl) transitionEl.style.viewTransitionName = "";
-  });
+  vt.finished
+    .catch(() => {
+      // Ignore skipped/aborted transition rejections so no unhandledRejection fires
+    })
+    .finally(() => {
+      if (transitionEl) transitionEl.style.viewTransitionName = "";
+    });
 }
 ```
 
@@ -130,12 +134,19 @@ export function runViewTransition(updateDom: () => void, transitionEl?: HTMLElem
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
 
+// Prefer @gsap/react's official useGSAP({ scope: containerRef }) when available;
+// otherwise wrap gsap.context() with ref-stabilized setup and revert on unmount:
 export function useSafeGsapScope(scopeRef: React.RefObject<HTMLElement | null>, setup: () => void) {
+  const setupRef = useRef(setup);
+  useEffect(() => {
+    setupRef.current = setup;
+  }, [setup]);
+
   useEffect(() => {
     if (!scopeRef.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const ctx = gsap.context(setup, scopeRef);
+    const ctx = gsap.context(() => setupRef.current(), scopeRef);
     return () => ctx.revert(); // Reverts inline styles & ScrollTriggers cleanly in StrictMode
-  }, []);
+  }, [scopeRef]);
 }
 ```
 - **Background Focus Isolation**: Set `appRoot.inert = isModalOpen` (standard HTML `inert`) on the main container when custom overlays open so focus, click, and AT trees stay strictly inside the dialog.

@@ -13,7 +13,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0000FE0F\U0000200D]")
+EMOJI_RE = re.compile(
+    r"[\U0001F000-\U0001FAFF\U00002300-\U000023FF\U00002600-\U000027BF\U00002B00-\U00002BFF\U0000FE0F\U0000200D\U000020E3]"
+)
 SENSITIVE_RE = re.compile(r"C:[/\\]+Users[/\\]+(?!<YOU>|you\b)|gmail\.com|sk-ant-[A-Za-z0-9_-]{16,}|sk-proj-[A-Za-z0-9_-]{16,}", re.IGNORECASE)
 
 SPOKE_TABLE = """| Domain Playbook | Path | Trigger |
@@ -154,7 +156,7 @@ def main() -> None:
     )
     write_clean(
         REPO_ROOT / ".agents" / "rules" / "omnia-backend-security.md",
-        '---\ntrigger: glob\nglobs: ["**/*.ts", "**/*.py", "**/*.go", "**/*.rs", "**/*.sql", "**/api/**"]\ndescription: Omnia backend security, concurrency, database, and runtime reliability rules.\n---\n\n'
+        '---\ntrigger: glob\nglobs: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.py", "**/*.go", "**/*.rs", "**/*.sql", "**/api/**"]\ndescription: Omnia backend security, concurrency, database, and runtime reliability rules.\n---\n\n'
         + BACKEND_SCOPED_BODY,
     )
 
@@ -195,13 +197,18 @@ Follow modular scoped rules in `.claude/rules/` and load detailed domain playboo
     )
     write_clean(
         REPO_ROOT / ".claude" / "rules" / "omnia-backend-security.md",
-        '---\npaths:\n  - "**/*.ts"\n  - "**/*.py"\n  - "**/*.go"\n  - "**/*.rs"\n  - "**/*.sql"\n  - "**/api/**"\n---\n\n'
+        '---\npaths:\n  - "**/*.ts"\n  - "**/*.js"\n  - "**/*.mjs"\n  - "**/*.cjs"\n  - "**/*.py"\n  - "**/*.go"\n  - "**/*.rs"\n  - "**/*.sql"\n  - "**/api/**"\n---\n\n'
         + BACKEND_SCOPED_BODY,
     )
     write_clean(
         REPO_ROOT / ".claude" / "rules" / "omnia-data-ai.md",
         '---\npaths:\n  - "**/*.sql"\n  - "**/migrations/**"\n  - "**/rag/**"\n  - "**/agents/**"\n  - "**/pipelines/**"\n---\n\n'
         + DATA_AI_SCOPED_BODY,
+    )
+    write_clean(
+        REPO_ROOT / ".claude" / "rules" / "omnia-mobile-desktop.md",
+        '---\npaths:\n  - "**/*.swift"\n  - "**/*.kt"\n  - "**/*.java"\n  - "**/*.dart"\n  - "**/src-tauri/**"\n  - "**/electron/**"\n---\n\n'
+        + MOBILE_DESKTOP_SCOPED_BODY,
     )
 
     # 6. Cursor .cursor/rules/*.mdc (< 500 lines each; deprecated .cursorrules replaced)
@@ -219,7 +226,7 @@ Follow modular scoped rules in `.claude/rules/` and load detailed domain playboo
     )
     write_clean(
         REPO_ROOT / ".cursor" / "rules" / "omnia-backend-security.mdc",
-        '---\ndescription: Omnia OWASP 2025 security, concurrency, SQL migrations, and runtime reliability.\nglobs: "**/*.ts,**/*.py,**/*.go,**/*.rs,**/*.sql"\nalwaysApply: false\n---\n\n'
+        '---\ndescription: Omnia OWASP 2025 security, concurrency, SQL migrations, and runtime reliability.\nglobs: "**/*.ts,**/*.js,**/*.mjs,**/*.cjs,**/*.py,**/*.go,**/*.rs,**/*.sql"\nalwaysApply: false\n---\n\n'
         + BACKEND_SCOPED_BODY,
     )
     write_clean(
@@ -263,7 +270,7 @@ Follow these mandatory invariants on every task. When working inside a repo with
         + FRONTEND_SCOPED_BODY
     )
     windsurf_backend = (
-        '---\ntrigger: glob\nglobs: "**/*.ts, **/*.py, **/*.go, **/*.rs, **/*.sql"\ndescription: Omnia OWASP 2025 security, concurrency, SQL migrations, and runtime reliability.\n---\n\n'
+        '---\ntrigger: glob\nglobs: "**/*.ts, **/*.js, **/*.mjs, **/*.cjs, **/*.py, **/*.go, **/*.rs, **/*.sql"\ndescription: Omnia OWASP 2025 security, concurrency, SQL migrations, and runtime reliability.\n---\n\n'
         + BACKEND_SCOPED_BODY
     )
 
@@ -296,11 +303,11 @@ Follow these mandatory invariants on every task. When working inside a repo with
     )
     write_clean(
         REPO_ROOT / ".github" / "instructions" / "omnia-backend.instructions.md",
-        '---\napplyTo: "**/*.ts,**/*.py,**/*.go,**/*.rs,**/*.sql"\n---\n\n' + BACKEND_SCOPED_BODY,
+        '---\napplyTo: "**/*.ts,**/*.js,**/*.mjs,**/*.cjs,**/*.py,**/*.go,**/*.rs,**/*.sql"\n---\n\n' + BACKEND_SCOPED_BODY,
     )
     write_clean(
         REPO_ROOT / ".github" / "instructions" / "omnia-data-mobile.instructions.md",
-        '---\napplyTo: "**/*.swift,**/*.kt,**/*.java,**/migrations/**,**/pipelines/**"\n---\n\n'
+        '---\napplyTo: "**/*.swift,**/*.kt,**/*.java,**/*.dart,**/migrations/**,**/pipelines/**,**/rag/**,**/agents/**,**/src-tauri/**,**/electron/**"\n---\n\n'
         + DATA_AI_SCOPED_BODY + "\n\n---\n\n" + MOBILE_DESKTOP_SCOPED_BODY,
     )
 

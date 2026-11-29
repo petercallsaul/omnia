@@ -1,5 +1,5 @@
 ---
-applyTo: "**/*.swift,**/*.kt,**/*.java,**/migrations/**,**/pipelines/**"
+applyTo: "**/*.swift,**/*.kt,**/*.java,**/*.dart,**/migrations/**,**/pipelines/**,**/rag/**,**/agents/**,**/src-tauri/**,**/electron/**"
 ---
 
 # Omnia Data, Streaming, Financial Ledgers & AI Rules

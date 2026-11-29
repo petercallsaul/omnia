@@ -294,11 +294,14 @@ export function StickyMobileCTA({ label, price, onClick }: { label: string; pric
 ```
 
 ### B. Form Draft Autosave (SSR-Safe, Zero Data Loss)
-Hydrate `localStorage` strictly inside `useEffect` (never inside `useState` initializer) to eliminate SSR hydration mismatches, and guard persistence behind `hydratedKey` so initial mount never overwrites saved drafts:
+Hydrate `localStorage` strictly inside `useEffect` (never inside `useState` initializer) to eliminate SSR hydration mismatches, guard persistence behind `hydratedKey`, and reset to `initialValues` when switching to a new empty key:
 ```tsx
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function useFormAutosave<T>(storageKey: string, initialValues: T) {
+  const initialValuesRef = useRef(initialValues);
+  initialValuesRef.current = initialValues;
+
   const [values, setValues] = useState<T>(initialValues);
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
 
@@ -307,9 +310,11 @@ export function useFormAutosave<T>(storageKey: string, initialValues: T) {
       const saved = window.localStorage.getItem(storageKey);
       if (saved !== null) {
         setValues(JSON.parse(saved) as T);
+      } else {
+        setValues(initialValuesRef.current);
       }
     } catch {
-      // Ignore malformed JSON or storage restrictions
+      setValues(initialValuesRef.current);
     } finally {
       setHydratedKey(storageKey);
     }
@@ -337,7 +342,7 @@ export function useFormAutosave<T>(storageKey: string, initialValues: T) {
 ```
 
 ### C. Password Visibility Toggle (>=44px Hit Target + Autofill)
-Clean, accessible show/hide password control with `autoComplete`, mobile `16px` font minimum, and >=44x44px hit area:
+Clean, accessible show/hide password control with `autoComplete`, mobile `16px` font minimum below `768px`, and >=44x44px hit area:
 ```tsx
 import { useId, useState } from "react";
 
@@ -364,7 +369,7 @@ export function PasswordInput({
         autoComplete={autoComplete}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full h-11 px-3.5 pr-16 bg-zinc-900 border border-zinc-800 rounded-lg text-base sm:text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+        className="w-full h-11 px-3.5 pr-16 bg-zinc-900 border border-zinc-800 rounded-lg text-base md:text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
       />
       <button
         type="button"
@@ -387,9 +392,12 @@ import { useEffect, useRef, useState } from "react";
 export function CopyButton({ text }: { text: string }) {
   const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
   }, []);
@@ -398,11 +406,15 @@ export function CopyButton({ text }: { text: string }) {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     try {
       await navigator.clipboard.writeText(text);
+      if (!isMountedRef.current) return;
       setStatus("copied");
     } catch {
+      if (!isMountedRef.current) return;
       setStatus("error");
     }
-    timeoutRef.current = setTimeout(() => setStatus("idle"), 2000);
+    timeoutRef.current = setTimeout(() => {
+      if (isMountedRef.current) setStatus("idle");
+    }, 2000);
   };
 
   return (
@@ -462,7 +474,10 @@ export function useRaceConditionSafeSearch<T>(query: string, fetcher: (q: string
   const [results, setResults] = useState<T[]>([]);
   const [loading, setLoading] = useState(false);
   const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
+
+  useEffect(() => {
+    fetcherRef.current = fetcher;
+  }, [fetcher]);
 
   useEffect(() => {
     if (!query.trim()) {
