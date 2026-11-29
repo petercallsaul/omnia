@@ -10,8 +10,9 @@ Inspired by Moatassem Abdelhaleem (@moatassem.ai) and the anti-slop design movem
 > **Golden Rule**: *"ما تعملش stop لما يشتغل، كمل لحد ما يبقى polished"* (Never stop when it merely works; keep going until it is polished).
 >
 > **Related Companion Skills**:
-> - For async race conditions, Windows path/locking, and database deadlocks, see the [engineering-reliability skill](./skills/engineering-reliability/SKILL.md).
-> - For RLS, BOLA/IDOR, and serverless pooling security, see the [vibe-security skill](./skills/vibe-security/SKILL.md).
+> - For async race conditions, Windows path/locking, and database deadlocks, see the [engineering-reliability skill](../engineering-reliability/SKILL.md).
+> - For RLS, BOLA/IDOR, and serverless pooling security, see the [vibe-security skill](../vibe-security/SKILL.md).
+> - For full CSS cascade, container queries, WAAPI, View Transitions, and a11y motion specs, see [web-ui-motion](../omnia/modules/web-ui-motion.md).
 
 ---
 
@@ -19,7 +20,7 @@ Inspired by Moatassem Abdelhaleem (@moatassem.ai) and the anti-slop design movem
 
 | AI Cliché (Banned) | High-Craft Alternative (Mandatory) | Platform Context |
 | :--- | :--- | :--- |
-| **All Unicode Emojis** (`🚀`, `✨`, `💡`, `🔥`, `👍`, `🎉`, etc.) | **Monochrome Vector Icons**: 1.5px/2px crisp strokes or clean typography. | Web, Mobile, Desktop |
+| **All Unicode Emojis** (rocket `U+1F680`, sparkles `U+2728`, lightbulb `U+1F4A1`, fire `U+1F525`, checkmark `U+2705`, etc.) | **Monochrome Vector Icons**: 1.5px/2px crisp strokes or clean typography. | Web, Mobile, Desktop |
 | **Purple/Violet AI Gradients** (`#8B5CF6`, `#6366F1`) | **Intentional Monochrome & Neutral Depth**: Rich deep zinc/neutral shades (`#09090b`, `#121214`), subtle mesh glows, or crisp light surfaces. | Web, Mobile, Desktop |
 | **Gradient Text Clips** (`bg-clip-text text-transparent`) | **Crisp High-Contrast Typography**: Solid foreground text with strong contrast against background. | Web, Native Apps |
 | **Floating Announcement Pills** (`[ Introducing v2.0 ]`) | **Integrated Section Headlines**: Purposeful page titles without floating decorative pills. | Web, Landing Pages |
@@ -272,16 +273,17 @@ Before declaring any UI, component, or screen complete, run this 12-point audit:
 ## 10. Conversion UX & Utility Component Recipes
 
 ### A. Sticky Mobile Thumb-Zone CTA
-Anchor key progression actions on mobile devices while maintaining safe area padding:
+Anchor key progression actions on mobile devices while maintaining safe area padding. Note: `backdrop-blur-sm` is allowed ONLY on elevated fixed/sticky navigation or CTA chrome (never on standard content cards), and the fixed bar MUST NOT sit inside an ancestor with `transform`, `filter`, `perspective`, or `contain: layout/paint` (which creates a CSS containing block that breaks `position: fixed`):
 ```tsx
 export function StickyMobileCTA({ label, price, onClick }: { label: string; price?: string; onClick: () => void }) {
   return (
     <div className="fixed bottom-0 inset-x-0 p-4 bg-zinc-950/95 border-t border-zinc-800/80 backdrop-blur-sm sm:hidden z-50 pb-safe">
       <div className="flex items-center justify-between gap-4 max-w-md mx-auto">
-        {price && <span className="text-sm font-mono font-medium text-zinc-200">{price}</span>}
+        {price && <span className="text-sm font-mono tabular-nums font-medium text-zinc-200">{price}</span>}
         <button
+          type="button"
           onClick={onClick}
-          className="flex-1 h-12 bg-zinc-100 hover:bg-white text-zinc-950 font-medium text-sm rounded-lg active:scale-[0.98] transition-transform duration-100 flex items-center justify-center"
+          className="flex-1 min-h-[48px] bg-zinc-100 hover:bg-white text-zinc-950 font-medium text-sm rounded-lg active:scale-[0.97] transition-transform duration-100 flex items-center justify-center"
         >
           {label}
         </button>
@@ -291,46 +293,85 @@ export function StickyMobileCTA({ label, price, onClick }: { label: string; pric
 }
 ```
 
-### B. Form Draft Autosave (Zero Data Loss)
-Prevent users from losing form progress on accidental refresh or back navigation:
+### B. Form Draft Autosave (SSR-Safe, Zero Data Loss)
+Hydrate `localStorage` strictly inside `useEffect` (never inside `useState` initializer) to eliminate SSR hydration mismatches, and guard persistence behind `hydratedKey` so initial mount never overwrites saved drafts:
 ```tsx
 import { useEffect, useState } from "react";
 
 export function useFormAutosave<T>(storageKey: string, initialValues: T) {
-  const [values, setValues] = useState<T>(() => {
-    const saved = typeof window !== "undefined" ? localStorage.getItem(storageKey) : null;
-    return saved ? JSON.parse(saved) : initialValues;
-  });
+  const [values, setValues] = useState<T>(initialValues);
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
 
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(values));
-  }, [storageKey, values]);
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      if (saved !== null) {
+        setValues(JSON.parse(saved) as T);
+      }
+    } catch {
+      // Ignore malformed JSON or storage restrictions
+    } finally {
+      setHydratedKey(storageKey);
+    }
+  }, [storageKey]);
 
-  const clearDraft = () => localStorage.removeItem(storageKey);
+  useEffect(() => {
+    if (hydratedKey !== storageKey) return;
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(values));
+    } catch {
+      // Ignore quota exceeded or security errors
+    }
+  }, [hydratedKey, storageKey, values]);
+
+  const clearDraft = () => {
+    try {
+      window.localStorage.removeItem(storageKey);
+    } catch {
+      // Ignore storage access errors
+    }
+  };
 
   return [values, setValues, clearDraft] as const;
 }
 ```
 
-### C. Password Visibility Toggle
-Clean, accessible show/hide password control:
+### C. Password Visibility Toggle (>=44px Hit Target + Autofill)
+Clean, accessible show/hide password control with `autoComplete`, mobile `16px` font minimum, and >=44x44px hit area:
 ```tsx
-export function PasswordInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+import { useId, useState } from "react";
+
+export function PasswordInput({
+  value,
+  onChange,
+  autoComplete = "current-password",
+  name = "password",
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  autoComplete?: "current-password" | "new-password";
+  name?: string;
+}) {
   const [visible, setVisible] = useState(false);
+  const inputId = useId();
 
   return (
     <div className="relative">
       <input
+        id={inputId}
+        name={name}
         type={visible ? "text" : "password"}
+        autoComplete={autoComplete}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full h-11 px-3.5 pr-10 bg-zinc-900 border border-zinc-800 rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
+        className="w-full h-11 px-3.5 pr-16 bg-zinc-900 border border-zinc-800 rounded-lg text-base sm:text-sm text-zinc-100 focus:outline-none focus:border-zinc-500"
       />
       <button
         type="button"
-        onClick={() => setVisible(!visible)}
+        onClick={() => setVisible((prev) => !prev)}
         aria-label={visible ? "Hide password" : "Show password"}
-        className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 text-xs font-mono"
+        aria-pressed={visible}
+        className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] px-3 inline-flex items-center justify-center text-zinc-400 hover:text-zinc-200 text-xs font-mono"
       >
         {visible ? "Hide" : "Show"}
       </button>
@@ -339,23 +380,39 @@ export function PasswordInput({ value, onChange }: { value: string; onChange: (v
 }
 ```
 
-### D. Copy-to-Clipboard with Micro-Feedback
+### D. Copy-to-Clipboard with Error Handling & Timer Cleanup
 ```tsx
+import { useEffect, useRef, useState } from "react";
+
 export function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
+  }, []);
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus("copied");
+    } catch {
+      setStatus("error");
+    }
+    timeoutRef.current = setTimeout(() => setStatus("idle"), 2000);
   };
 
   return (
     <button
+      type="button"
       onClick={handleCopy}
-      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
+      aria-live="polite"
+      className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 text-xs font-mono rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors active:scale-[0.97]"
     >
-      {copied ? "Copied" : "Copy"}
+      {status === "copied" ? "Copied" : status === "error" ? "Copy failed" : "Copy"}
     </button>
   );
 }
@@ -399,28 +456,33 @@ export function CopyButton({ text }: { text: string }) {
 
 ### B. Race-Condition-Free Async Search Hook
 ```tsx
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function useRaceConditionSafeSearch<T>(query: string, fetcher: (q: string, signal: AbortSignal) => Promise<T[]>) {
   const [results, setResults] = useState<T[]>([]);
   const [loading, setLoading] = useState(false);
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
 
   useEffect(() => {
     if (!query.trim()) {
       setResults([]);
+      setLoading(false);
       return;
     }
 
     const controller = new AbortController();
     setLoading(true);
 
-    fetcher(query, controller.signal)
+    fetcherRef.current(query, controller.signal)
       .then((data) => {
-        setResults(data);
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setResults(data);
+          setLoading(false);
+        }
       })
       .catch((err) => {
-        if (err.name !== "AbortError") {
+        if (!controller.signal.aborted && err?.name !== "AbortError") {
           setLoading(false);
         }
       });
@@ -433,20 +495,8 @@ export function useRaceConditionSafeSearch<T>(query: string, fetcher: (q: string
 }
 ```
 
-### C. Safe Financial Math (Integer Cents Utility)
-```ts
-export const CurrencyMath = {
-  toCents: (dollars: number): number => Math.round(dollars * 100),
-  toDollars: (cents: number): number => cents / 100,
-  add: (centsA: number, centsB: number): number => centsA + centsB,
-  formatUSD: (cents: number): string => {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD"
-    }).format(cents / 100);
-  }
-};
-```
+### C. Safe Financial Math
+For deterministic integer-cents parsing and rounding without IEEE-754 float drift (`1.005 * 100 === 100.49999999999999`), always use `MonetaryMath` from [engineering-reliability](../engineering-reliability/SKILL.md#c-financial-decimal-precision-integer-cents-math).
 
 ---
 

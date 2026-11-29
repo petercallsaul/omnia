@@ -208,15 +208,15 @@ if __name__ == "__main__":
                 persist_stream = sys.stderr if args.tokens else sys.stdout
                 print("\n" + "=" * 60, file=persist_stream)
                 if persistence.get("status") == "skipped_exists":
-                    print(f"⚠️  {persistence.get('message', 'MASTER.md already exists; not overwritten.')}",
+                    print(f"[WARN]  {persistence.get('message', 'MASTER.md already exists; not overwritten.')}",
                           file=persist_stream)
                 else:
                     ds_dir = persistence.get("design_system_dir", "design-system/<project>")
-                    print(f"✅ Design system persisted to {ds_dir}/", file=persist_stream)
+                    print(f"[PASS] Design system persisted to {ds_dir}/", file=persist_stream)
                     for f in persistence.get("created_files", []):
-                        print(f"   📄 {f}", file=persist_stream)
+                        print(f"   [FILE] {f}", file=persist_stream)
                     print("", file=persist_stream)
-                    print(f"📖 Usage: When building a page, check {ds_dir}/pages/[page].md first.",
+                    print(f"[DOCS] Usage: When building a page, check {ds_dir}/pages/[page].md first.",
                           file=persist_stream)
                     print("   If it exists, its rules override MASTER.md. Otherwise, use MASTER.md.",
                           file=persist_stream)
@@ -227,10 +227,10 @@ if __name__ == "__main__":
                 preview_stream = sys.stderr if args.tokens else sys.stdout
                 print("\n" + "=" * 60, file=preview_stream)
                 if preview.get("status") == "skipped_exists":
-                    print(f"⚠️  {preview.get('message', 'preview.html already exists; not overwritten.')}",
+                    print(f"[WARN]  {preview.get('message', 'preview.html already exists; not overwritten.')}",
                           file=preview_stream)
                 else:
-                    print(f"✅ Design system preview: {preview.get('preview_file')}",
+                    print(f"[PASS] Design system preview: {preview.get('preview_file')}",
                           file=preview_stream)
                 print("=" * 60, file=preview_stream)
     # Stack search

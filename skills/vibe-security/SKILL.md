@@ -10,8 +10,9 @@ AI coding assistants write code that works, but rarely code that is secure by de
 This skill provides the actionable audit workflows, code patterns, and verification tests required to secure applications prior to launch.
 
 > **Related Companion Skills**:
-> - For async race conditions, Windows path/locking, and database deadlocks, see the [engineering-reliability skill](./skills/engineering-reliability/SKILL.md).
-> - For tactile physics, mobile ergonomics, and anti-slop visual craft, see the [craft-design skill](./skills/craft-design/SKILL.md).
+> - For async race conditions, Windows path/locking, and database deadlocks, see the [engineering-reliability skill](../engineering-reliability/SKILL.md).
+> - For tactile physics, mobile ergonomics, and anti-slop visual craft, see the [craft-design skill](../craft-design/SKILL.md).
+> - For OWASP Top 10:2025, OAuth 2.1/PKCE/DPoP, SSRF/DNS rebinding, and supply-chain hardening, see [app-security](../omnia/modules/app-security.md).
 
 ---
 
@@ -55,50 +56,75 @@ WITH CHECK (auth.uid() = user_id);
 ```
 
 ### B. Broken Object-Level Authorization (BOLA / IDOR Defense)
-Never trust that an authenticated user is permitted to touch an object referenced by ID:
+Never trust that an authenticated user is permitted to touch an object referenced by ID. Enforce ownership atomically in the single write/delete predicate (`WHERE id = $1 AND user_id = $2 RETURNING id`) to eliminate TOCTOU races:
 ```ts
 // Bad: Only checking authentication
-app.post("/api/documents/:id/delete", requireAuth, async (req, res) => {
+app.delete("/api/documents/:id", requireAuth, async (req, res) => {
   await db.delete(documents).where(eq(documents.id, req.params.id));
   return res.json({ success: true });
 });
 
-// Good: Enforcing resource ownership
-app.post("/api/documents/:id/delete", requireAuth, async (req, res) => {
-  const document = await db.query.documents.findFirst({
-    where: and(
-      eq(documents.id, req.params.id),
-      eq(documents.userId, req.user.id)
-    )
-  });
+// Good: Single atomic ownership-scoped delete (no TOCTOU window)
+app.delete("/api/documents/:id", requireAuth, async (req, res) => {
+  const [deleted] = await db
+    .delete(documents)
+    .where(and(eq(documents.id, req.params.id), eq(documents.userId, req.user.id)))
+    .returning({ id: documents.id });
 
-  if (!document) {
+  if (!deleted) {
     return res.status(404).json({ error: "Document not found" });
   }
 
-  await db.delete(documents).where(eq(documents.id, document.id));
-  return res.json({ success: true });
+  return res.json({ success: true, id: deleted.id });
 });
 ```
 
-### C. Mass Assignment Defense (Strict Payload Allowlisting)
-Strip unauthorized fields before database persistence:
+### C. Mass Assignment & SSRF URL Defense (Strict Payload Allowlisting)
+Strip unauthorized fields and reject non-HTTPS / private-host URLs (SSRF defense) before database persistence. If the server ever fetches a user-supplied URL, also resolve DNS once and block loopback/RFC1918/link-local IPs (`169.254.0.0/16`) with redirects disabled:
 ```ts
+import { isIP } from "node:net";
 import { z } from "zod";
 
-const UpdateProfileSchema = z.object({
-  displayName: z.string().min(1).max(50),
-  bio: z.string().max(280).optional(),
-  avatarUrl: z.string().url().optional()
-  // Explicitly excludes: role, is_admin, balance, account_status
-}).strict();
+const SafeHttpsUrlSchema = z
+  .string()
+  .url()
+  .max(2048)
+  .refine((raw) => {
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== "https:") return false;
+      if (url.username || url.password) return false;
+      const host = url.hostname.toLowerCase();
+      if (
+        host === "localhost" ||
+        host.endsWith(".localhost") ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal") ||
+        isIP(host) !== 0
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, "URL must use https with a public hostname");
+
+const UpdateProfileSchema = z
+  .object({
+    displayName: z.string().min(1).max(50),
+    bio: z.string().max(280).optional(),
+    avatarUrl: SafeHttpsUrlSchema.optional()
+    // Explicitly excludes: role, is_admin, balance, account_status
+  })
+  .strict();
 
 export async function handleProfileUpdate(req, res) {
   const parsed = UpdateProfileSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: "Invalid payload fields" });
   }
-  
+
   await db.update(users).set(parsed.data).where(eq(users.id, req.user.id));
   return res.json({ success: true });
 }
@@ -119,27 +145,31 @@ export async function handleProfileUpdate(req, res) {
   ```
 
 ### E. Financial Integrity & Webhook Signature Verification
-Always verify payment webhook signatures cryptographically and resolve prices on the server:
+Always verify payment webhook signatures cryptographically without unsafe non-null assertions (`!`), and resolve prices on the server:
 ```ts
 // Stripe Webhook Signature Verification
 export async function POST(req: Request) {
-  const body = await req.text();
-  const signature = req.headers.get("stripe-signature");
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    return new Response("Webhook secret not configured", { status: 500 });
+  }
 
+  const signature = req.headers.get("stripe-signature");
+  if (!signature) {
+    return new Response("Missing stripe-signature header", { status: 400 });
+  }
+
+  const body = await req.text();
   let event;
   try {
-    event = stripe.webhooks.constructEvent(
-      body,
-      signature!,
-      process.env.STRIPE_WEBHOOK_SECRET!
-    );
-  } catch (err) {
+    event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
+  } catch {
     return new Response("Webhook signature verification failed", { status: 400 });
   }
 
   if (event.type === "checkout.session.completed") {
-    // Process fulfillment using server-verified data
-    await fulfillOrder(event.data.object);
+    // Process idempotently using server-verified data
+    await processWebhookEvent(event.id, () => fulfillOrder(event.data.object));
   }
 
   return new Response("OK", { status: 200 });
@@ -189,21 +219,52 @@ if (process.env.NODE_ENV !== "production") {
 }
 ```
 
-### H. Webhook Idempotency Guard (Duplicate Event Defense)
+### H. Webhook Idempotency Guard (ACID & State-Machine Duplicate Defense)
+Always use `.returning({ id })` with `onConflictDoNothing()`, and NEVER leave a failed delivery marked as processed:
 ```ts
-export async function processWebhookEvent(eventId: string, handler: () => Promise<void>) {
-  // Use database unique constraint to guarantee exactly-once processing
-  const inserted = await db.insert(processedWebhookEvents).values({
-    id: eventId,
-    processedAt: new Date()
-  }).onConflictDoNothing();
+// Preferred for DB-only fulfillment: claim + side effects in one ACID transaction
+export async function processWebhookEventTx(
+  eventId: string,
+  handler: (tx: typeof db) => Promise<void>
+): Promise<{ duplicate: boolean }> {
+  return await db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .insert(processedWebhookEvents)
+      .values({ id: eventId, status: "processed", processedAt: new Date() })
+      .onConflictDoNothing()
+      .returning({ id: processedWebhookEvents.id });
 
-  if (!inserted) {
-    // Event was already processed or is currently in flight; return 200 OK immediately
-    return;
+    if (!claimed) {
+      return { duplicate: true };
+    }
+
+    await handler(tx); // Any throw rolls back the processedWebhookEvents row so retries work
+    return { duplicate: false };
+  });
+}
+
+// When handler calls external APIs: pending -> processed state machine with rollback on failure
+export async function processWebhookEvent(eventId: string, handler: () => Promise<void>) {
+  const [claimed] = await db
+    .insert(processedWebhookEvents)
+    .values({ id: eventId, status: "pending", processedAt: new Date() })
+    .onConflictDoNothing()
+    .returning({ id: processedWebhookEvents.id });
+
+  if (!claimed) {
+    return; // Already processed or currently in flight
   }
 
-  await handler();
+  try {
+    await handler();
+    await db
+      .update(processedWebhookEvents)
+      .set({ status: "processed", processedAt: new Date() })
+      .where(eq(processedWebhookEvents.id, eventId));
+  } catch (err) {
+    await db.delete(processedWebhookEvents).where(eq(processedWebhookEvents.id, eventId));
+    throw err; // Return 500 to Stripe so webhook retry executes cleanly
+  }
 }
 ```
 
@@ -230,7 +291,7 @@ export async function createDownloadUrl(fileKey: string, requestingUserId: strin
 
 ---
 
-## 3. Pre-Launch Security Checklist (43-Point Audit)
+## 3. Pre-Launch Security Checklist (50-Point Audit)
 
 ### Secrets and Credentials
 - [ ] 1. All third-party API keys live in server-side environment variables.

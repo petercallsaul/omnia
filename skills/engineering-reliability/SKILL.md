@@ -7,14 +7,18 @@ description: "Master engineering reliability and bug defense guide. Use whenever
 
 This skill provides battle-tested implementation patterns, defensive code recipes, and architectural invariants designed to eliminate the most notorious runtime bugs, concurrency races, platform quirks, and failure modes across Web, iOS, Android, Windows, Node.js, and modern databases.
 
+> **Related Companion Modules**:
+> - For multi-language concurrency (Node/Python/Go/Rust), Safari ITP, SSE/WebSockets, and circuit breakers, see [runtime-reliability](../omnia/modules/runtime-reliability.md).
+> - For distributed systems, outbox, retries, and fencing tokens, see [systems-concurrency](../omnia/modules/systems-concurrency.md).
+
 ---
 
 ## 1. Frontend & React Runtime Defense
 
 ### A. Async Race Condition Defense (`useRaceConditionSafeSearch`)
-In search-as-you-type and paginated views, out-of-order network responses overwrite current state if not cancelled.
+In search-as-you-type and paginated views, out-of-order network responses overwrite current state if not cancelled. Keep `fetcher` in a ref to prevent stale closures or infinite effect loops, and check `!controller.signal.aborted` even if a custom fetcher resolves without throwing `AbortError`:
 ```tsx
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function useRaceConditionSafeSearch<T>(
   query: string,
@@ -23,11 +27,14 @@ export function useRaceConditionSafeSearch<T>(
   const [results, setResults] = useState<T[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
 
   useEffect(() => {
     if (!query.trim()) {
       setResults([]);
       setLoading(false);
+      setError(null);
       return;
     }
 
@@ -35,13 +42,15 @@ export function useRaceConditionSafeSearch<T>(
     setLoading(true);
     setError(null);
 
-    fetcher(query, controller.signal)
+    fetcherRef.current(query, controller.signal)
       .then((data) => {
-        setResults(data);
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setResults(data);
+          setLoading(false);
+        }
       })
       .catch((err) => {
-        if (err.name !== "AbortError") {
+        if (!controller.signal.aborted && err?.name !== "AbortError") {
           setError(err instanceof Error ? err : new Error(String(err)));
           setLoading(false);
         }
@@ -118,18 +127,54 @@ elements.forEach((el, i) => {
 ```
 
 ### B. Strict ISO 8601 Date Parsing
-Safari rejects dates with slashes (`MM/DD/YYYY`) or space-separated timestamps:
+Safari rejects non-standard date strings with slashes (`MM/DD/YYYY`) or space-separated timestamps (`YYYY-MM-DD HH:mm:ss`), and JavaScript `new Date()` silently rolls invalid calendar dates like `2025-02-30` into March. Validate strict ISO 8601 format and verify zero calendar rollover:
 ```ts
-// Safe date parsing helper
+const STRICT_ISO_8601_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2}))?$/;
+
 export function parseSafeDate(dateInput: string | Date): Date {
-  if (dateInput instanceof Date) return dateInput;
-  
-  // Normalize slashes to hyphens and ensure standard ISO format
-  const normalized = dateInput.trim().replace(/\//g, "-").replace(" ", "T");
-  const parsed = new Date(normalized);
-  
-  if (isNaN(parsed.getTime())) {
-    throw new Error(`Invalid Date format: ${dateInput}. Use strict ISO 8601.`);
+  if (dateInput instanceof Date) {
+    if (Number.isNaN(dateInput.getTime())) {
+      throw new Error("Invalid Date instance");
+    }
+    return dateInput;
+  }
+
+  const trimmed = dateInput.trim();
+  const match = STRICT_ISO_8601_RE.exec(trimmed);
+  if (!match) {
+    throw new Error(`Invalid ISO 8601 date: ${dateInput}`);
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  // Verify calendar validity without silent rollover (e.g. reject 2025-02-30)
+  const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    calendarCheck.getUTCFullYear() !== year ||
+    calendarCheck.getUTCMonth() !== month - 1 ||
+    calendarCheck.getUTCDate() !== day
+  ) {
+    throw new Error(`Invalid calendar date: ${dateInput}`);
+  }
+
+  // Validate time bounds if time component is present
+  if (match[4] !== undefined) {
+    const hour = Number(match[4]);
+    const minute = Number(match[5]);
+    const second = Number(match[6]);
+    if (hour > 23 || minute > 59 || second > 59) {
+      throw new Error(`Invalid ISO 8601 time: ${dateInput}`);
+    }
+  }
+
+  // Date-only strings parse as UTC midnight deterministically
+  const isoString = match[4] !== undefined ? trimmed : `${trimmed}T00:00:00.000Z`;
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error(`Unparseable ISO 8601 date: ${dateInput}`);
   }
   return parsed;
 }
@@ -149,19 +194,23 @@ export function toNormalizedPath(...segments: string[]): string {
 }
 ```
 
-### B. Windows File Locking (`EBUSY` / `EPERM`) Retry Helper
+### B. Windows File Locking (`EBUSY` / `EPERM` / `EACCES` / `ENOTEMPTY`) Retry Helper
 ```ts
 import fs from "node:fs/promises";
+
+const TRANSIENT_FS_ERRORS = new Set(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"]);
 
 export async function safeDeleteWithRetry(targetPath: string, retries = 5, delayMs = 150): Promise<void> {
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
       await fs.rm(targetPath, { recursive: true, force: true });
       return;
-    } catch (err: any) {
-      if ((err.code === "EBUSY" || err.code === "EPERM") && attempt < retries) {
-        // Wait with exponential backoff for Windows file handle release
-        await new Promise((resolve) => setTimeout(resolve, delayMs * Math.pow(2, attempt - 1)));
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code && TRANSIENT_FS_ERRORS.has(code) && attempt < retries) {
+        // Exponential backoff with randomized jitter for Windows indexer/AV file handle release
+        const jitter = Math.floor(Math.random() * 50);
+        await new Promise((resolve) => setTimeout(resolve, delayMs * Math.pow(2, attempt - 1) + jitter));
         continue;
       }
       throw err;
@@ -232,59 +281,122 @@ export async function executeTransactionWithRetry<T>(
 }
 ```
 
-### C. Financial Decimal Precision (Integer Cents Math)
+### C. Financial Decimal Precision (Exact String-Parsed Integer Cents & Basis Points)
+Never multiply floats by `100` (`1.005 * 100 === 100.49999999999999`, which rounds to `100` instead of `101`!). Parse decimal strings directly into integer cents and compute discounts in integer basis points (`10000` bps = `100.00%`):
 ```ts
+const DECIMAL_RE = /^([+-])?(?:(\d+)(?:\.(\d*))?|\.(\d+))$/;
+
 export const MonetaryMath = {
-  // Convert dollars float to exact integer cents
-  toCents(dollars: number): number {
-    return Math.round(dollars * 100);
+  // Parse decimal string (preferred) or finite number to exact integer cents (half-up)
+  toCents(amount: string | number): number {
+    let raw: string;
+    if (typeof amount === "number") {
+      if (!Number.isFinite(amount)) {
+        throw new Error(`Invalid monetary amount: ${amount}`);
+      }
+      const str = String(amount);
+      raw = /[eE]/.test(str) && Math.abs(amount) < 1 ? amount.toFixed(12) : str;
+    } else {
+      raw = amount;
+    }
+    const trimmed = raw.trim();
+    const match = DECIMAL_RE.exec(trimmed);
+    if (!match) {
+      throw new Error(`Invalid monetary amount: ${amount}`);
+    }
+
+    const sign = match[1] === "-" ? -1 : 1;
+    const wholeStr = match[2] ?? "0";
+    const fracStr = match[3] ?? match[4] ?? "";
+    const paddedFrac = (fracStr + "000").slice(0, 3);
+    const centsDigit = Number(paddedFrac.slice(0, 2));
+    const roundDigit = Number(paddedFrac[2]);
+
+    const baseCents = Number(wholeStr) * 100 + centsDigit + (roundDigit >= 5 ? 1 : 0);
+    if (!Number.isSafeInteger(baseCents)) {
+      throw new Error(`Monetary amount exceeds safe integer range: ${amount}`);
+    }
+    return baseCents === 0 ? 0 : sign * baseCents;
   },
 
-  // Convert cents integer to display dollars
-  toDollars(cents: number): number {
-    return cents / 100;
+  toDollarsString(cents: number): string {
+    if (!Number.isSafeInteger(cents)) throw new Error("Cents must be a safe integer");
+    const sign = cents < 0 ? "-" : "";
+    const abs = Math.abs(cents);
+    const whole = Math.floor(abs / 100);
+    const frac = String(abs % 100).padStart(2, "0");
+    return `${sign}${whole}.${frac}`;
   },
 
-  // Add cents safely without floating point drift
   add(centsA: number, centsB: number): number {
+    if (!Number.isSafeInteger(centsA) || !Number.isSafeInteger(centsB)) {
+      throw new Error("Cents operands must be safe integers");
+    }
     return centsA + centsB;
   },
 
-  // Calculate percentage discount in cents
-  applyDiscount(cents: number, discountPercentage: number): number {
-    return Math.round(cents * (1 - discountPercentage / 100));
+  // Apply discount in integer basis points (e.g. 1500 bps = 15.00%) with BigInt half-up rounding
+  applyDiscountBps(cents: number, discountBps: number): number {
+    if (!Number.isSafeInteger(cents) || !Number.isSafeInteger(discountBps)) {
+      throw new Error("Cents and basis points must be safe integers");
+    }
+    if (discountBps < 0 || discountBps > 10000) {
+      throw new Error("discountBps must be between 0 and 10000");
+    }
+    const numerator = BigInt(cents) * BigInt(10000 - discountBps);
+    const sign = numerator < 0n ? -1n : 1n;
+    const absNum = numerator < 0n ? -numerator : numerator;
+    const rounded = sign * ((absNum + 5000n) / 10000n);
+    return Number(rounded);
   },
 
-  // Format to currency string
-  format(cents: number, currency = "USD"): string {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency
-    }).format(cents / 100);
+  format(cents: number, currency = "USD", locale = "en-US"): string {
+    if (!Number.isSafeInteger(cents)) throw new Error("Cents must be a safe integer");
+    return new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100);
   }
 };
 ```
 
-### D. Process Crash Containment & Graceful Drain
+### D. Process Crash Containment & Graceful Drain (Re-entrant-Safe + Signal Handling)
+Guard against concurrent shutdown invocations, register `SIGTERM` and `SIGINT`, and enforce an `.unref()` deadline timer so hung sockets never wedge process exit:
 ```ts
-export function registerProcessErrorGuards(onShutdown: () => Promise<void>) {
-  const shutdown = async (signal: string) => {
+export function registerProcessErrorGuards(
+  onShutdown: () => Promise<void>,
+  drainTimeoutMs = 10_000
+) {
+  let isShuttingDown = false;
+
+  const shutdown = async (signal: string, exitCode: number) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
     console.error(`Received ${signal}. Draining connections and shutting down.`);
+
+    const forceTimer = setTimeout(() => {
+      console.error("Graceful drain timed out. Forcing exit.");
+      process.exit(exitCode === 0 ? 1 : exitCode);
+    }, drainTimeoutMs);
+    forceTimer.unref();
+
     try {
       await onShutdown();
-    } finally {
+      clearTimeout(forceTimer);
+      process.exit(exitCode);
+    } catch (err) {
+      console.error("Error during shutdown drain:", err);
+      clearTimeout(forceTimer);
       process.exit(1);
     }
   };
 
+  process.on("SIGTERM", () => void shutdown("SIGTERM", 0));
+  process.on("SIGINT", () => void shutdown("SIGINT", 0));
   process.on("unhandledRejection", (reason) => {
-    console.error("Unhandled Promise Rejection detected:", reason);
-    shutdown("unhandledRejection");
+    console.error("Unhandled Promise Rejection:", reason);
+    void shutdown("unhandledRejection", 1);
   });
-
   process.on("uncaughtException", (error) => {
-    console.error("Uncaught Exception detected:", error);
-    shutdown("uncaughtException");
+    console.error("Uncaught Exception:", error);
+    void shutdown("uncaughtException", 1);
   });
 }
 ```
@@ -295,7 +407,7 @@ export function registerProcessErrorGuards(onShutdown: () => Promise<void>) {
 
 Defend against everyday user actions that break vibe-coded apps in production:
 
-- **Email Case & Whitespace Normalization**: Always run `email.trim().toLowerCase()` before both registration/storage and login/lookup (`Ryan@gmail.com` must match `ryan@gmail.com`).
+- **Email Case & Whitespace Normalization**: Always run `email.trim().toLowerCase()` before both registration/storage and login/lookup (`User@example.com` must match `user@example.com`).
 - **Real Names with Apostrophes & Unicode**: Never break on `O'Neill`, `D'Angelo`, or accented characters; enforce parameterized queries everywhere.
 - **iPhone HEIC/HEIF Photo Uploads**: Desktop browsers (Chrome/Firefox) cannot render `.heic` / `.heif` images. Convert HEIC/HEIF uploads server-side (or via client WASM) to JPEG/WebP while preserving EXIF orientation.
 - **UTC Storage, Local Display**: Store all dates, bookings, and timestamps in UTC (`toISOString()`), and render them in the user's local timezone via `Intl.DateTimeFormat` or explicit timezone selection.

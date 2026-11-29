@@ -83,7 +83,7 @@ const defaultProps = { title: "Hello World" };
 export const RemotionRoot = () => {
   return (
     <>
-      {/* 👍 Inline metadata and defaults */}
+      {/* Good: Inline metadata and defaults */}
       <Composition
         id="MyComposition"
         component={MyComposition}
@@ -94,7 +94,7 @@ export const RemotionRoot = () => {
         defaultProps={{ title: "Hello World" }}
       />
 
-      {/* 👎 Hidden defaults cannot be saved back by Studio */}
+      {/* Avoid: Hidden defaults cannot be saved back by Studio */}
       <Composition
         id="OtherComposition"
         component={MyComposition}

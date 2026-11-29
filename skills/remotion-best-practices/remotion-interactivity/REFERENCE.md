@@ -95,7 +95,7 @@ already provides controls for its root.
 If text is fixed and only used once, write it directly inside the interactive element instead of extracting it into a constant.
 
 ```tsx title="Inline text"
-// 👍 Fixed copy stays editable
+// Good: Fixed copy stays editable
 <Interactive.Div name="Title">
   Remotion Best Practices
 </Interactive.Div>
@@ -136,18 +136,18 @@ The best way is to just pass a plain object to `style` - no referring to constan
 </Interactive.Div>
 ```
 
-```tsx title="❌ Bad for interactivity"
+```tsx title="[FAIL] Bad for interactivity"
 const baseStyle = useMemo(() => {
   return {
-    fontSize: 12 // ❌ Non-inline styles are not supported
+    fontSize: 12 // [FAIL] Non-inline styles are not supported
   }
 }, []);
 
 <Interactive.Div
   style={{
-    ...baseStyle, // ❌ Spreading is not supported
-    color: RED, // ❌ Referring to constants is not supported
-    scale: frame * 10 // ❌ Math is not supported
+    ...baseStyle, // [FAIL] Spreading is not supported
+    color: RED, // [FAIL] Referring to constants is not supported
+    scale: frame * 10 // [FAIL] Math is not supported
   }}
 >
   Hello World!
@@ -164,7 +164,7 @@ The input range may additionally use `durationInFrames`, `fps`, `width` and `hei
 ```tsx title="Inline values"
 const {fps, durationInFrames} = useVideoConfig();
 
-// 👍 Inline values can be standardized and keyframed
+// Good: Inline values can be standardized and keyframed
 <Interactive.Div
   name="Product card"
   style={{
@@ -195,15 +195,15 @@ const {fps, durationInFrames} = useVideoConfig();
 />
 ```
 
-```tsx title="❌ Bad interactivity"
-const translateY = interpolate(frame, [0, 30], [0, 120]); // ❌ Math should be directly in the markup
+```tsx title="[FAIL] Bad interactivity"
+const translateY = interpolate(frame, [0, 30], [0, 120]); // [FAIL] Math should be directly in the markup
 
 <Interactive.Div
   name="Product card"
   style={{
-    translate: translateY, // ❌ Only inline interpolate() calls are supported,
-    rotate: interpolate(frame, [start, start + 10], [0, Math.PI]), // ❌ Cannot use math with arbitrary variables, cannot use constants
-    scale: interpolate(anyVariable, [0, 30], [0, 1]) // ❌ Can only interpret the `frame` variable.
+    translate: translateY, // [FAIL] Only inline interpolate() calls are supported,
+    rotate: interpolate(frame, [start, start + 10], [0, Math.PI]), // [FAIL] Cannot use math with arbitrary variables, cannot use constants
+    scale: interpolate(anyVariable, [0, 30], [0, 1]) // [FAIL] Can only interpret the `frame` variable.
   }}
 />
 ```
@@ -292,7 +292,7 @@ The Props editor can save visual edits back to your code when `defaultProps` is 
 import {Composition, type CalculateMetadataFunction} from 'remotion';
 import {MyComponent, type Props} from './MyComponent';
 
-// 👍 Static values are in <Composition>, dynamic values are in calculateMetadata()
+// Good: Static values are in <Composition>, dynamic values are in calculateMetadata()
 const calculateMetadata: CalculateMetadataFunction<Props> = async () => {
   const dimensions = await getDimensions(); // just an example
   return {width: dimensions.width, height: dimensions.height};
@@ -309,9 +309,9 @@ const calculateMetadata: CalculateMetadataFunction<Props> = async () => {
 ```
 
 ```tsx title="Negative examples"
-const defaultProps = {title: 'Hello', color: '#0b84ff'}; // ❌ Don't extract defaultProps, must be inline
+const defaultProps = {title: 'Hello', color: '#0b84ff'}; // [FAIL] Don't extract defaultProps, must be inline
 const calculateMetadata: CalculateMetadataFunction<Props> = () => {
-  // ❌ Unnecessary because no calculation is being done,
+  // [FAIL] Unnecessary because no calculation is being done,
   return {durationInFrames: 150, fps: 30, width: 1920, height: 1080};
 };
 
@@ -321,7 +321,7 @@ const calculateMetadata: CalculateMetadataFunction<Props> = () => {
   calculateMetadata={calculateMetadata}
   defaultProps={{
     title: 'Hello',
-  } as Props} // ❌ Don't have type assertions, instead type MyComponent correctly
+  } as Props} // [FAIL] Don't have type assertions, instead type MyComponent correctly
 />
 ```
 

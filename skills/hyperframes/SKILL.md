@@ -287,7 +287,7 @@ When no `visual-style.md` or animation direction is provided, follow [house-styl
 `hyperframes validate` runs a WCAG contrast audit by default. It seeks to 5 timestamps, screenshots the page, samples background pixels behind every text element, and computes contrast ratios. Failures appear as warnings:
 
 ```
-⚠ WCAG AA contrast warnings (3):
+[WARN] WCAG AA contrast warnings (3):
   · .subtitle "secondary text" — 2.67:1 (need 4.5:1, t=5.3s)
 ```
 

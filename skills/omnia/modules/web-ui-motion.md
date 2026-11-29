@@ -1,0 +1,167 @@
+# Web UI, CSS Cascade & Motion Engineering
+
+Load this module alongside [craft-design](../../craft-design/SKILL.md) whenever building or auditing web interfaces, CSS design systems, modals/drawers, animations (CSS/WAAPI/GSAP/Framer Motion), Lenis smooth scroll, or View Transitions.
+
+---
+
+## 1. Top Fatal Failure Modes & Anti-Patterns
+
+1. **AI Slop Visual Clichés**:
+   - Unicode emojis in UI/copy, purple/indigo gradients (`#8B5CF6`/`#6366F1`), gradient text clips (`bg-clip-text text-transparent`), floating announcement pills, decorative `01/02/03` step badges, 3 identical cards in a row, nested cards inside cards, mindless Inter font monotony, and generic copy ("Unlock the power of...", "Seamlessly...").
+2. **CSS Containing Block Breaking `position: fixed`**:
+   - Placing `position: fixed` sticky headers, mobile bottom CTAs, or modals inside ANY ancestor with `transform`, `filter`, `perspective`, `backdrop-filter`, `will-change: transform`, or `contain: layout|paint`. The browser re-anchors `fixed` relative to that ancestor instead of the viewport, clipping or misaligning the control.
+3. **Unlayered CSS Override Chaos & Viewport-Only Media Queries**:
+   - Mixing unlayered global resets or inline overrides against Tailwind v4 `@layer` rules causes unpredictable specificity wins; using `@media (min-width: ...)` on reusable cards breaks when those cards live inside narrow sidebars instead of full-width grids.
+4. **WAAPI `commitStyles()` & `fill: 'forwards'` Memory/Style Leaks**:
+   - Leaving `fill: 'forwards'` or `animation.commitStyles()` active without cancelling finished animations locks inline styles and accumulates live `Animation` objects on the element, blocking subsequent hover/state CSS rules and leaking memory.
+5. **React 18/19 StrictMode Double-Mount Animation Ghosts**:
+   - Creating GSAP tweens or `ScrollTrigger` instances in bare `useEffect` without `gsap.context()` / `useGSAP()` cleanup leaks duplicate timelines, broken pin spacers, and frozen opacity states during StrictMode double-invocation.
+6. **Lenis + `<dialog>` Scroll Trap**:
+   - Native `<dialog>` top-layer modals fail to scroll when `Lenis` intercepts wheel events globally or when `dialog[open]` lacks explicit `display: flex; flex-direction: column; overflow: hidden` + `flex-1 min-h-0 overflow-y-auto overscroll-contain` + `data-lenis-prevent`.
+7. **Screen Reader & Focus Traps (`aria-hidden` Without `inert`, Late `aria-live`)**:
+   - Putting `aria-hidden="true"` on background content while leaving buttons keyboard-tabbable breaks screen-reader/keyboard parity; mounting an `aria-live` node already populated with text misses the initial announcement on several AT engines.
+8. **Vacuum Pop & Sluggish Motion**:
+   - Animating modals from `scale(0)`, animating `width`/`height`/`top`/`left`, using `ease-in` on entrances, exceeding `300ms` for everyday micro-interactions, or leaving animations running under `prefers-reduced-motion: reduce`.
+
+---
+
+## 2. Production Code Guardrails & Reference Snippets
+
+### A. Tailwind v4 `@layer`, Container Queries & Reduced Motion Baseline
+```css
+@import "tailwindcss";
+
+@layer base {
+  /* Disable non-essential UI motion globally when user opts out */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Container queries decouple reusable components from viewport width */
+.ledger-panel {
+  container-type: inline-size;
+  container-name: ledger;
+}
+
+@container ledger (min-width: 520px) {
+  .ledger-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 1rem;
+  }
+}
+```
+
+### B. Native `<dialog>` + `@starting-style` + Lenis Scroll Isolation
+```css
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: 88dvh;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    display 200ms allow-discrete,
+    overlay 200ms allow-discrete;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: scale(0.95); /* Never scale(0) */
+  }
+}
+```
+```tsx
+// Scrollable dialog body inside modal; pause Lenis whenever modal is open
+<dialog ref={dialogRef} className="w-full max-w-lg rounded-xl bg-zinc-950 border border-zinc-800 p-0">
+  <header className="px-6 py-4 border-b border-zinc-800 shrink-0">Settings</header>
+  <div data-lenis-prevent className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6">
+    {/* Scrollable content */}
+  </div>
+</dialog>
+```
+
+### C. WAAPI `commitStyles()` Safe Cleanup & View Transitions Lifecycle
+```ts
+// Safe WAAPI one-shot transition without retained animation lock/leak
+export async function animateAndCommit(el: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const anim = el.animate(keyframes, { ...options, fill: "forwards" });
+  try {
+    await anim.finished;
+    if (el.isConnected) {
+      anim.commitStyles();
+    }
+  } finally {
+    anim.cancel(); // Releases retained animation effect so CSS rules/GC stay clean
+  }
+}
+
+// View Transitions API with cleanup and reduced-motion guard
+export function runViewTransition(updateDom: () => void, transitionEl?: HTMLElement, name?: string) {
+  if (
+    !("startViewTransition" in document) ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    updateDom();
+    return;
+  }
+  if (transitionEl && name) transitionEl.style.viewTransitionName = name;
+  const vt = document.startViewTransition(() => updateDom());
+  vt.finished.finally(() => {
+    if (transitionEl) transitionEl.style.viewTransitionName = "";
+  });
+}
+```
+
+### D. React `useGSAP` / `gsap.context()` Cleanup + `inert` + Live Region
+```tsx
+import { useEffect, useRef } from "react";
+import gsap from "gsap";
+
+export function useSafeGsapScope(scopeRef: React.RefObject<HTMLElement | null>, setup: () => void) {
+  useEffect(() => {
+    if (!scopeRef.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const ctx = gsap.context(setup, scopeRef);
+    return () => ctx.revert(); // Reverts inline styles & ScrollTriggers cleanly in StrictMode
+  }, []);
+}
+```
+- **Background Focus Isolation**: Set `appRoot.inert = isModalOpen` (standard HTML `inert`) on the main container when custom overlays open so focus, click, and AT trees stay strictly inside the dialog.
+- **Empty-Mounted `aria-live`**: Render `<div role="status" aria-live="polite" className="sr-only">{statusMessage}</div>` empty on initial mount, then update `statusMessage` asynchronously after user actions.
+
+### E. Color Hierarchy, Precision Motion & Design Engineering Glossary
+- **60 / 30 / 10 Rule**: 60% tinted-neutral canvas (`#09090b` or tinted paper), 30% secondary structural surface (OKLCH tinted neutrals), 10% single accent strictly for primary CTAs and active focus.
+- **Anti-Clutter**: Main screens show concise summary cards routing 1:1 to dedicated scrollable detail views; consolidate inline toggles/settings into one notched Gear icon.
+- **20 Precision Motion Rules**: Entrances `ease-out` (`150-250ms`), on-screen moves `ease-in-out` (`<=300ms`), exits ~20% shorter than entrances, popovers originate from trigger `transform-origin` at `scale(0.95)`, list staggers `30ms`, `scale(0.97)` tactile press (`100-150ms`), overlap outgoing/incoming crossfades, zero everyday bounce, direct 1:1 drag without tweening.
+- **25 Design Engineering Terms**: *Kerning*, *Tracking*, *Leading*, *x-height*, *Measure* (`max-w-[65ch]`), *Widows/Orphans* (`text-wrap: balance` / `pretty`), *Tabular Numerals* (`tabular-nums`), *Optical Center*, *Safe Area* (`env(safe-area-inset-*)`), *Affordance*, *Skeleton Screen*, *Empty State*, *Origin-Aware Animation*, *Interruptible Animation*, *Shared Element Transition*, *Stagger*, *Ease-Out*, *Spring Damping*, *Haptic Tick*, *Touch Target / Hit Slop*, *Containing Block*, *Container Query*, *Combobox*, *Progressive Disclosure*, *Focal Hierarchy*.
+
+---
+
+## 3. Pre-Merge Audit Gate Checklist
+
+- [ ] **Zero Unicode emojis** and zero banned AI clichés (no purple slop, gradient text clips, floating pills, nested cards, fake metrics, or Inter-only default).
+- [ ] **Containing block audit**: No `fixed` header/CTA/modal lives under a `transform`/`filter`/`perspective`/`contain` ancestor.
+- [ ] **Reduced motion**: `prefers-reduced-motion: reduce` disables Lenis, GSAP timelines, View Transitions, and CSS transitions (`0.01ms`).
+- [ ] **Cleanup verified**: All GSAP timelines use `ctx.revert()`, WAAPI calls `anim.cancel()` after `commitStyles()`, and View Transitions clear `viewTransitionName`.
+- [ ] **Scroll & focus traps**: `<dialog>` scrolls smoothly under `mouseWheel` with `data-lenis-prevent`; background uses `inert`; `aria-live` mounts empty before updates.
+- [ ] **Multi-viewport inspection**: Checked in Playwright/DevTools at `390x844`, `768x1024`, and `1440x900` with `>=48x48dp` touch targets and `>=4.5:1` WCAG AA contrast.
+
+---
+
+## 4. Verification & Ecosystem Tools
+
+- **Browser & Visual Audit**: Playwright headless multi-viewport screenshot + wheel scroll verification, Chrome DevTools Accessibility & Rendering tabs, Axe (`@axe-core/playwright`).
+- **Motion & CSS Tooling**: `gsap`, `lenis`, Tailwind CSS v4 (`@tailwindcss/vite` / `@tailwindcss/postcss`), Stylelint (`stylelint-config-standard`).
+- **Design Intelligence**: Companion skills [craft-design](../../craft-design/SKILL.md) and [ui-ux-pro-max](../../ui-ux-pro-max/SKILL.md).

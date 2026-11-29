@@ -71,7 +71,7 @@ Keep the `interpolate()` call inline in the `style` prop.
 Use `scale`, `translate`, `rotate` CSS properties over `transform`.
 
 ```tsx
-// 👍 Inline editable keyframes and transform shorthands
+// Good: Inline editable keyframes and transform shorthands
 style={{
   scale: interpolate(frame, [0, 100], [0, 1], {
     extrapolateLeft: 'clamp',
@@ -91,7 +91,7 @@ style={{
   }),
 }}
 
-// 👎 Non-inline values and transform strings become harder to edit in Studio
+// Avoid: Non-inline values and transform strings become harder to edit in Studio
 const scale = interpolate(frame, [0, 100], [0, 1]);
 
 style={{

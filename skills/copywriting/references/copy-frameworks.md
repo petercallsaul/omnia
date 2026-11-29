@@ -392,10 +392,10 @@ The fix is **matching the value prop to the reader's risk tolerance**. Segment f
 
 | Benefit as written | Startup / early-adopter hears | Enterprise / risk-averse hears |
 |--------------------|-------------------------------|--------------------------------|
-| "Move fast. Ship in a weekend." | Speed, momentum (✅) | Immature, unstable (🚩) |
-| "Brand-new approach" | Innovative edge (✅) | Unproven, risky (🚩) |
-| "Enterprise-grade security & SLAs" | Bloated, slow, expensive (🚩) | Safe, trustworthy (✅) |
-| "Trusted by the Fortune 500" | Not built for me (🚩) | Proven, de-risked (✅) |
+| "Move fast. Ship in a weekend." | Speed, momentum (PASS) | Immature, unstable (FLAG) |
+| "Brand-new approach" | Innovative edge (PASS) | Unproven, risky (FLAG) |
+| "Enterprise-grade security & SLAs" | Bloated, slow, expensive (FLAG) | Safe, trustworthy (PASS) |
+| "Trusted by the Fortune 500" | Not built for me (FLAG) | Proven, de-risked (PASS) |
 
 **Value-prop swap in practice** (same product, two audiences):
 

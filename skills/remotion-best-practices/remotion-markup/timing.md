@@ -24,14 +24,14 @@ const opacity = interpolate(frame, [0, 0.3 * fps], [0, 1], {
 When an animation should be editable in Remotion Studio, keep the `interpolate()` call directly in the `style` prop and prefer individual CSS transform properties:
 
 ```tsx
-// 👍 Inline editable keyframes and transform shorthands
+// Good: Inline editable keyframes and transform shorthands
 style={{
   scale: interpolate(frame, [0, 100], [0, 1]),
   translate: interpolate(frame, [0, 100], ["0px 0px", "100px 100px"]),
   rotate: interpolate(frame, [0, 100], ["20deg", "90deg"]),
 }}
 
-// 👎 Hidden values and transform strings become computed in Studio
+// Avoid: Hidden values and transform strings become computed in Studio
 const translateY = interpolate(frame, [0, 100], [0, 120]);
 const rotation = interpolate(frame, [0, 100], [0, 20]);
 

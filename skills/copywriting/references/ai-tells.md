@@ -210,7 +210,7 @@ Favored words drift as models change ("delve" peaked in 2024; "enhance," "showca
 
 ## Formatting
 
-- **Emoji as structure** (Ban in B2B): 🚀 ✨ ✅ leading bullets or headings.
+- **Emoji as structure** (Ban in B2B): Unicode pictographs (rocket, sparkles, checkmark) leading bullets or headings.
 - **Bold label on every bullet** (Cap): "**Seamless integration:** ..." Keep it for reference tables, not every list.
 - **Parallel bullet openers** (Cap): every bullet starting "Ensures... / Provides... / Enables..." Start bullets with the customer outcome and vary the grammar.
 - **Title Case Everywhere** (Cap): use sentence case unless the brand style guide says otherwise.
