@@ -158,6 +158,20 @@ export function useSafeGsapScope(scopeRef: React.RefObject<HTMLElement | null>, 
 - **20 Precision Motion Rules**: Entrances `ease-out` (`150-250ms`), on-screen moves `ease-in-out` (`<=300ms`), exits ~20% shorter than entrances, popovers originate from trigger `transform-origin` at `scale(0.95)`, list staggers `30ms`, `scale(0.97)` tactile press (`100-150ms`), overlap outgoing/incoming crossfades, zero everyday bounce, direct 1:1 drag without tweening.
 - **25 Design Engineering Terms**: *Kerning*, *Tracking*, *Leading*, *x-height*, *Measure* (`max-w-[65ch]`), *Widows/Orphans* (`text-wrap: balance` / `pretty`), *Tabular Numerals* (`tabular-nums`), *Optical Center*, *Safe Area* (`env(safe-area-inset-*)`), *Affordance*, *Skeleton Screen*, *Empty State*, *Origin-Aware Animation*, *Interruptible Animation*, *Shared Element Transition*, *Stagger*, *Ease-Out*, *Spring Damping*, *Haptic Tick*, *Touch Target / Hit Slop*, *Containing Block*, *Container Query*, *Combobox*, *Progressive Disclosure*, *Focal Hierarchy*.
 
+### F. Hero Art Direction (6-Step Craft Pass) & Scroll-Triggered Storytelling
+- **6-Step Hero Art Direction** (for landing/editorial heroes):
+  1. **Remove Redundant Eyebrow Badges**: Delete pills above headlines that repeat metadata already displayed in the hero (`Opening March` when `Opens 05.03` sits below).
+  2. **Break Imagery Out of Cards**: Pull hero visuals out of rounded boxed containers so they span full hero height edge-to-edge.
+  3. **Depth Layering & Scene-Matched Lighting**: Layer oversized display typography behind foreground subject cutouts/masks when appropriate, matching edge/rim glow direction from the image itself rather than floating box shadows.
+  4. **Display + Body Contrast & Reading Path**: Pair one expressive display typeface for the headline with a calm, legible body face so the eye follows `Visual -> Message -> Metadata/Details`.
+  5. **Strict 12-Column Grid Alignment**: Snap headlines, body copy, CTAs, and metadata edges onto the same 12-column structural grid.
+  6. **Single-Accent Focal Echo**: Echo the single primary CTA accent color inside a natural focal highlight of the hero visual (e.g., visor/edge light) to draw the eye from subject directly to the CTA.
+- **Scroll-Triggered Storytelling (`gsap.registerPlugin(ScrollTrigger)`)**:
+  - Replace static "PDF-style" scrolling or fire-once page-load animations with purposeful scroll-linked storytelling (progressive reveals, element assembly, spatial movement across sections).
+  - Read official `GSAP` / `ScrollTrigger` docs (or `greensock/gsap-skills`: `gsap-core`, `gsap-scrolltrigger`, `gsap-react`) and inspect target components before authoring timelines.
+  - Always ship a lightweight/static fallback for **both** `prefers-reduced-motion: reduce` **and** low-end mobile devices.
+  - **4-Point Scroll QA**: Verify (1) accurate `start`/`end` trigger timing, (2) smooth mobile touch scroll performance, (3) zero scroll-hijacking or browsing obstruction, and (4) motion aids comprehension rather than distracting.
+
 ---
 
 ## 3. Pre-Merge Audit Gate Checklist
@@ -168,11 +182,13 @@ export function useSafeGsapScope(scopeRef: React.RefObject<HTMLElement | null>, 
 - [ ] **Cleanup verified**: All GSAP timelines use `ctx.revert()`, WAAPI calls `anim.cancel()` after `commitStyles()`, and View Transitions clear `viewTransitionName`.
 - [ ] **Scroll & focus traps**: `<dialog>` scrolls smoothly under `mouseWheel` with `data-lenis-prevent`; background uses `inert`; `aria-live` mounts empty before updates.
 - [ ] **Multi-viewport inspection**: Checked in Playwright/DevTools at `390x844`, `768x1024`, and `1440x900` with `>=48x48dp` touch targets and `>=4.5:1` WCAG AA contrast.
+- [ ] **Hero composition**: Redundant eyebrow badge removed; hero visual pulled out of boxed card; 12-column grid edges aligned; single CTA accent echoed cleanly.
+- [ ] **ScrollTrigger QA**: Scroll animations verify start/end timing, mobile smoothness, zero browsing obstruction, and reduced-motion / low-end device fallbacks.
 
 ---
 
 ## 4. Verification & Ecosystem Tools
 
 - **Browser & Visual Audit**: Playwright headless multi-viewport screenshot + wheel scroll verification, Chrome DevTools Accessibility & Rendering tabs, Axe (`@axe-core/playwright`).
-- **Motion & CSS Tooling**: `gsap`, `lenis`, Tailwind CSS v4 (`@tailwindcss/vite` / `@tailwindcss/postcss`), Stylelint (`stylelint-config-standard`).
+- **Motion & CSS Tooling**: `gsap` (`greensock/gsap-skills`: `gsap-core`, `gsap-scrolltrigger`, `gsap-react`), `lenis`, Tailwind CSS v4 (`@tailwindcss/vite` / `@tailwindcss/postcss`), Stylelint (`stylelint-config-standard`).
 - **Design Intelligence**: Companion skills [craft-design](../../craft-design/SKILL.md) and [ui-ux-pro-max](../../ui-ux-pro-max/SKILL.md).
