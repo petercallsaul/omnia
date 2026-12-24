@@ -22,6 +22,8 @@ Load this module whenever writing SQL schemas, migrations, transactions, paginat
    - Opening 500 Postgres connections slows throughput via context switching and lock contention; running `KEYS *` or deleting a 1M-element key with `DEL` freezes single-threaded Redis completely.
 8. **Untested Backups (GitLab 2017 Incident)**:
    - GitLab lost ~6 hours of production DB data in 2017 when five distinct backup/snapshot/replication recovery methods turned out to be broken or outdated during an emergency. Backups without automated **restore drills** do not exist.
+9. **Shared Dev/Prod Databases & Serverless Auto-Pause Cold Starts**:
+   - Pointing local dev, CI, or experimental migrations at the live production DB risks accidental wipes and lock outages; launching on free-tier/serverless databases that auto-pause after idle windows causes multi-second cold-start stalls or connection-refused errors on the first user burst.
 
 ---
 
@@ -89,6 +91,9 @@ PRAGMA temp_store = MEMORY;
 - **Redis Non-Blocking Operations**:
   - Replace `KEYS prefix:*` with cursor-based `SCAN 0 MATCH prefix:* COUNT 200`.
   - Replace `DEL huge_key` with `UNLINK huge_key` (O(1) unlink, async background memory reclaim).
+- **Environment Isolation & Live DB Readiness**:
+  - Maintain strictly separate credentials and databases for **local dev**, **staging**, and **production**; fail startup if test scripts detect a production `DATABASE_URL` host.
+  - Disable idle auto-pause on production databases (or account for cold-start wake latency in client timeouts/retries and health probes) and verify plan-level max connection limits before launch.
 
 ---
 
@@ -99,6 +104,7 @@ PRAGMA temp_store = MEMORY;
 - [ ] **SQLite Safety (if used)**: `WAL`, `busy_timeout`, `foreign_keys = ON`, and `BEGIN IMMEDIATE` enforced on writes.
 - [ ] **Query & Schema Performance**: `UUIDv7` / monotonic IDs for high-write tables; keyset pagination instead of deep `OFFSET`; bounded pool sizes; indexes match `WHERE`/`ORDER BY` predicates (`EXPLAIN (ANALYZE, BUFFERS)`).
 - [ ] **Redis & Backups**: Zero `KEYS *` / blocking `DEL`; automated PITR backups verified with regular **automated restore + schema smoke-test drills**.
+- [ ] **Live DB Isolation & Readiness**: Dev/staging/prod databases strictly isolated with distinct credentials; production DB idle auto-pause disabled (or cold-start timeouts handled) and connection ceiling verified against expected peak concurrency.
 
 ---
 

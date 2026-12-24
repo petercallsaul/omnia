@@ -20,6 +20,8 @@ Load this module whenever writing Dockerfiles, Kubernetes manifests, CI/CD workf
    - Pinning actions by mutable tags (`actions/checkout@v4`) allows upstream tag hijacking; using `pull_request_target` combined with checking out and executing untrusted fork PR code (`ref: ${{ github.event.pull_request.head.sha }}`) exposes repository secrets and write tokens to arbitrary external PRs!
 7. **Unprotected Stateful IaC Destruction & Unlocked State**:
    - Running Terraform without remote state locking allows concurrent applies to corrupt state; omitting `lifecycle { prevent_destroy = true }` lets an accidental refactor drop production RDS databases or S3 buckets.
+8. **Untested Rollbacks & Schema-Incompatible Previous Releases**:
+   - Deploying with mutable `:latest` image tags or destructive in-place migrations leaves no fast way to revert when a release breaks in production; rolling back the app fails immediately if the previous build cannot read or write the newly migrated DB schema.
 
 ---
 
@@ -138,12 +140,18 @@ resource "aws_db_instance" "primary" {
 }
 ```
 
+### E. One-Command Rollback Discipline
+- Tag container images and artifacts immutably (Git commit SHA / digest, never `:latest`) so `kubectl rollout undo deployment/<name>` or platform instant-rollback (`vercel rollback` / previous release promotion) restores the exact prior artifact in seconds.
+- Verify **N-1 schema compatibility** before merging any migration: the *previous* deployed app version must continue serving traffic cleanly against the *new* migrated DB schema (Expand-and-Contract), allowing app rollback without emergency DB down-migrations.
+- Document the exact one-command rollback invocation and post-rollback smoke check in the service runbook before launch.
+
 ---
 
 ## 3. Pre-Merge Audit Gate Checklist
 
 - [ ] **Container Security & PID 1**: Multi-stage non-root distroless/minimal image, `readOnlyRootFilesystem`, dropped capabilities, `exec`-form `ENTRYPOINT`/`tini`, `.dockerignore` excludes `.git`/`.env*`, BuildKit `--mount=type=secret` used instead of `ARG`/`ENV` secrets.
 - [ ] **Probes & Rollouts**: `/livez` has zero external dependencies; `/readyz` gates traffic; `startupProbe` handles slow cold starts; `preStop` sleep + `maxUnavailable: 0` + `terminationGracePeriodSeconds` guarantees zero-502 deploys.
+- [ ] **Rollback Ready**: Immutable SHA/digest artifacts deployed; one-command rollback path verified; previous app release stays compatible with the migrated DB schema (N-1 safe).
 - [ ] **CPU & Memory**: Memory limits match heap/runtime bounds; CPU throttling audited under p99 load.
 - [ ] **CI/CD Hardening**: Actions pinned to 40-char commit SHAs; OIDC federation over static credentials; `permissions: contents: read`; zero unsafe `pull_request_target` checkouts.
 - [ ] **IaC Safety**: Remote encrypted state with locking enabled; `prevent_destroy = true` on databases, buckets, and KMS keys.

@@ -17,6 +17,8 @@ Load this module whenever designing monitoring/alerting rules, structured loggin
    - Sleeping arbitrary `await page.waitForTimeout(2000)` makes suites both slow and flaky under CI CPU variance; selecting `.btn-primary > div:nth-child(2)` breaks on harmless styling edits instead of testing real accessible semantics.
 5. **Unredacted Secrets/PII in Logs & Missing Trace Context Propagation**:
    - Dumping raw `req.headers` (`Authorization`, `Cookie`) or `req.body` (`password`, `token`, `ssn`) into stdout logs creates compliance breaches; failing to propagate W3C `traceparent` across HTTP clients and queue messages breaks end-to-end trace correlation.
+6. **No Exception Tracking SDK or Exposed Public Source Maps**:
+   - Relying solely on scrolling raw server stdout misses silent client-side crashes, release regressions, and grouped error frequency; conversely, serving `.js.map` files publicly exposes proprietary source code instead of uploading them privately to an error tracker.
 
 ---
 
@@ -91,6 +93,12 @@ await expect(page.getByRole("status")).toHaveText("Settings saved");
 ### D. Consumer-Driven Contract Testing
 Validate producer/consumer boundaries using shared OpenAPI / JSON Schema / Zod contracts or Pact broker verification in CI so breaking field renames or enum removals fail PR checks before hitting staging.
 
+### E. Client & Server Error Tracking (Release-Tagged + Private Source Maps)
+- Wire a dedicated exception tracker (e.g., Sentry, GlitchTip, Bugsnag) on both **client and server** runtimes to capture unhandled exceptions, React Error Boundary crashes, and API `5xx` errors with deduplicated issue grouping.
+- Tag every event with immutable `release` (Git commit SHA) and `environment` (`staging`/`production`) so regressions pinpoint the exact deploy.
+- Upload source maps privately in CI and **delete `.map` files from public static/CDN output** (`hidden-source-map` / plugin deletion) so stack traces stay readable without leaking source code.
+- Scrub PII/tokens inside the SDK's `beforeSend` hook before transmitting events externally.
+
 ---
 
 ## 3. Pre-Merge Audit Gate Checklist
@@ -99,6 +107,7 @@ Validate producer/consumer boundaries using shared OpenAPI / JSON Schema / Zod c
 - [ ] **Secret Redaction**: Logger explicitly redacts `authorization`, `cookie`, passwords, API keys, and PII.
 - [ ] **Trace Continuity**: W3C `traceparent` propagated across outbound HTTP calls and background job payloads.
 - [ ] **Actionable SLO Alerts**: Multi-window multi-burn-rate rules (`14.4x`, `6x`, `1x`) tied to user-visible error budgets rather than noisy raw CPU/memory thresholds.
+- [ ] **Exception Tracking & Source Maps**: Client + server error tracking SDK wired with release SHA tags, `beforeSend` PII scrubbing, and private CI source-map upload (zero `.map` files served publicly).
 - [ ] **Real Test Pyramid**: SQL/RLS/migration tests run against real Testcontainers DB; Playwright uses accessible semantic locators (`getByRole`, `getByLabel`) with web-first assertions and zero `waitForTimeout`; API changes pass schema/contract checks.
 
 ---
