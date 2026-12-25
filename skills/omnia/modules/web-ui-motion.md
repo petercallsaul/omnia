@@ -171,6 +171,11 @@ export function useSafeGsapScope(scopeRef: React.RefObject<HTMLElement | null>, 
   - Read official `GSAP` / `ScrollTrigger` docs (or `greensock/gsap-skills`: `gsap-core`, `gsap-scrolltrigger`, `gsap-react`) and inspect target components before authoring timelines.
   - Always ship a lightweight/static fallback for **both** `prefers-reduced-motion: reduce` **and** low-end mobile devices.
   - **4-Point Scroll QA**: Verify (1) accurate `start`/`end` trigger timing, (2) smooth mobile touch scroll performance, (3) zero scroll-hijacking or browsing obstruction, and (4) motion aids comprehension rather than distracting.
+- **Scroll-Scrubbed Product Showcases (Apple / Hardware / Luxury Launches)**:
+  - For exploded-view hardware or cinematic 3D product reveals, drive a **compressed WebP/AVIF frame sequence on a DPR-capped `<canvas>`** inside a pinned sticky container (`ScrollTrigger` `scrub` mapping `progress 0..1` -> frame index) instead of stuttering keyframe-seeking `<video>` elements.
+  - Paint frame `0` immediately as the static LCP hero fallback (and show keyframe stills under `prefers-reduced-motion: reduce`).
+  - Pair exploded/macro frames with **hairline technical callout leader lines** and bottom **`tabular-nums` spec strips** separated by hairline top dividers (no chunky card boxes).
+  - For luxury/editorial launches, contrast a tight sans/serif headline with an italic accent line in the single brand accent echoed naturally in the product's rim lighting.
 
 ---
 
