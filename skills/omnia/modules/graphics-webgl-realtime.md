@@ -128,6 +128,9 @@ Standard patterns for flagship **Next.js + TypeScript + GSAP + WebGL** builds an
 - **3D Voxel / Tile-Grid Intro with `Skip intro` Escape Hatch**: Extrude/assemble beveled tiles into a brand mark with directional rim lighting before fading into the hero. Always include an unobtrusive bottom-right **`Skip intro`** button so returning or impatient visitors are never locked out.
 - **Interactive Cursor Reveal / X-Ray Mask Over Photography**: Frame a foreground portrait between oversized split display typography and reveal an alternate stylized/metallic/wireframe layer inside a soft organic cursor-following mask. Keep a clean static portrait fallback on touch devices and under `prefers-reduced-motion: reduce`.
 - **Deterministic Pure-Time Scene Controller (`setT(t)`)**: Express procedural SVG/CSS/Canvas cinematic beats (camera pan/push transform, `clip-path` signature/ink write-on synchronized with a pen tip position, stamp bounce, soft drifting dust particles) purely as a function of normalized time `t` (`0..D`) using `ease(x)` and `seg(t, a, b)`. That guarantees identical playback live in the browser *and* during deterministic frame-by-frame MP4 rendering (e.g., HyperFrames / Playwright).
+- **Liquid / Melt Displacement Hover Shader**: Apply bounded UV/displacement distortion on pointer hover over editorial photography, damping smoothly back to crisp stillness on pointer leave (static crisp image on touch and reduced motion).
+- **3D Point-Cloud & Halftone Dot-Matrix Transforms**: Sample photography or silhouettes into instanced points or monochrome halftone dot grids with subtle cursor-depth parallax and clean static image fallback for low-end devices.
+- **Radial Particle Ring Dispersion**: Render dense circular particle halos (GPU `Points` / `InstancedMesh`) that scatter organically on pointer proximity and settle back via damped springs.
 
 ---
 
@@ -145,4 +148,5 @@ Standard patterns for flagship **Next.js + TypeScript + GSAP + WebGL** builds an
 
 - **WebGL / WebGPU Inspection**: Spector.js (draw call & state capture), Chrome DevTools Performance + GPU memory monitor, `renderer.info.memory` & `renderer.info.render.calls` assertions in Playwright tests.
 - **Context-Loss Testing**: `WEBGL_lose_context` extension (`gl.getExtension("WEBGL_lose_context").loseContext()` -> `.restoreContext()`) in automated browser tests!
+- **Three.js Skills & Component Catalogs**: `cloudai-x/threejs-skills` (`threejs-fundamentals`, `threejs-geometry`, `threejs-materials`, `threejs-textures`, `threejs-lighting`, `threejs-animation`, `threejs-shaders`, `threejs-postprocessing`, `threejs-interaction`, `threejs-labels`, `threejs-loaders`, `threejs-asset-pipeline`, `threejs-exporters`, `threejs-performance`, `threejs-physics`, `threejs-audio`, `threejs-react-three-fiber`, `threejs-webxr`) and `threeui.com` (copy-ready Three.js/WebGL components & interactive GLSL shaders).
 - **Reference Standards**: Glenn Fiedler (*Fix Your Timestep!*), Three.js *How to dispose of objects*, Khronos WebGL Context Handling Spec.

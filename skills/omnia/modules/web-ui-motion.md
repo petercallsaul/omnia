@@ -190,9 +190,17 @@ Standard patterns for **Next.js + TypeScript + GSAP + WebGL** showcase builds, e
   - **Sticky Stacked Case-Study Cards** for flagship work paired with compact **hover-preview ledger rows** for secondary projects and segmented block bars for compact duration/curriculum timelines.
 - **Chapter-Based Culinary / Product Film Flow ("Every Scroll, a New Film")**:
   - Shift the palette mood per full-viewport section chapter (e.g., warm cream -> caramel -> espresso -> deep green) with editorial serif display + *italic* single-accent headline contrast (`Small batch, / slow coffee.`).
+  - **Scroll-Exploded & Reassembled Layer Stack**: Float a hero dish/product apart vertically on scroll into hairline-labeled ingredient/part callouts, then reassemble cleanly into the finished plate/unit.
   - **Tactile Split / Break-Open Product Moments**: Split a hero object on scroll or let users tap an item (e.g., croissant/packaging) to reveal its interior, paired with a replay affordance (`Watch the pour again`).
   - **Process-Synced Timer & Layer Breakdown**: Sync a pour/assembly clip with hairline-divided `tabular-nums` ingredient/spec rows (`36 g`, `4°C`, `made daily`).
+  - **Walk-In Spatial Venues**: Use scroll-driven exterior-to-interior framing for physical venues (cafes, shops, gyms, hotels) so visitors move through the space naturally.
   - **Thumb-Zone Ordering Micro-Flow**: Bottom-anchored size/variant toggle, `tabular-nums` price, full-width primary add button, and compact header order badge opening a built-in drawer — always usable without waiting on animations.
+- **Kinetic Comparison, Gallery & Cursor Patterns**:
+  - **Draggable Before/After Comparison Slider**: Split two aligned visuals (e.g., wireframe/sketch vs finished build) with a keyboard- and pointer-accessible vertical divider handle.
+  - **Magnetic Cursor-Reactive CTA**: Apply subtle bounded pointer-attraction on primary CTAs with critically-damped spring return (disabled on touch and reduced motion).
+  - **Orbiting / Spiral Media Gallery**: Arrange compact rounded thumbnails along a radial spiral framing a centered headline and primary action.
+  - **Expanding Vertical Accordion Panel Strips**: Display metric- or label-tagged vertical strips that smoothly expand the active panel on hover/focus/tap while compressing siblings.
+  - **ASCII / Glyph Silhouettes & Radial Particle Rings**: Pair monospace motion-frame silhouettes or cursor-dispersing particle rings with `tabular-nums` event readouts for high-impact editorial sections.
 - **Low-Friction Contact & Native Progressive Enhancement**:
   - **Conversational Mad-Libs Brief Form**: Inline fill-in-the-blank sentence (`Hi [Name], I'm [name]. I need [type] within [timeline]`) with dual zero-backend dispatch (`WhatsApp` / `Email`), one-click `Copy email`, and explicit privacy reassurance (`This site keeps nothing.`).
   - **Native `<details>`/`<summary>` Accordions** with CSS-rotated `+` indicator for FAQs (zero JS required) and edge-to-edge oversized footer wordmarks.
@@ -210,12 +218,12 @@ Standard patterns for **Next.js + TypeScript + GSAP + WebGL** showcase builds, e
 - [ ] **Multi-viewport inspection**: Checked in Playwright/DevTools at `390x844`, `768x1024`, and `1440x900` with `>=48x48dp` touch targets and `>=4.5:1` WCAG AA contrast.
 - [ ] **Hero composition**: Redundant eyebrow badge removed; hero visual pulled out of boxed card; 12-column grid edges aligned; single CTA accent echoed cleanly.
 - [ ] **ScrollTrigger QA**: Scroll animations verify start/end timing, mobile smoothness, zero browsing obstruction, and reduced-motion / low-end device fallbacks.
-- [ ] **Interactive Showcase & Contact Flows**: Next.js/GSAP/WebGL showcases keep cohesive palette discipline, touch + reduced-motion fallbacks, non-blocking ordering/navigation, and native `<details>` progressive enhancement where used.
+- [ ] **Interactive Showcase & Contact Flows**: Next.js/GSAP/WebGL showcases keep cohesive palette discipline, keyboard/touch + reduced-motion fallbacks (sliders, accordions, magnetic CTAs), non-blocking ordering/navigation, and native `<details>` progressive enhancement where used.
 
 ---
 
 ## 4. Verification & Ecosystem Tools
 
 - **Browser & Visual Audit**: Playwright headless multi-viewport screenshot + wheel scroll verification, Chrome DevTools Accessibility & Rendering tabs, Axe (`@axe-core/playwright`).
-- **Motion & CSS Tooling**: `gsap` (`greensock/gsap-skills`: `gsap-core`, `gsap-scrolltrigger`, `gsap-react`), `lenis`, Tailwind CSS v4 (`@tailwindcss/vite` / `@tailwindcss/postcss`), Stylelint (`stylelint-config-standard`).
-- **Design Intelligence**: Companion skills [craft-design](../../craft-design/SKILL.md) and [ui-ux-pro-max](../../ui-ux-pro-max/SKILL.md).
+- **Motion & CSS Tooling**: `gsap` (`greensock/gsap-skills`: `gsap-core`, `gsap-timeline`, `gsap-scrolltrigger`, `gsap-react`, `gsap-frameworks`, `gsap-plugins`, `gsap-performance`, `gsap-utils`), `lenis`, Tailwind CSS v4 (`@tailwindcss/vite` / `@tailwindcss/postcss`), Stylelint (`stylelint-config-standard`).
+- **Design Intelligence & Component Libraries**: Companion skills [craft-design](../../craft-design/SKILL.md) and [ui-ux-pro-max](../../ui-ux-pro-max/SKILL.md); external catalogs: `leonxlnx/taste-skill` (`taste-skill`/`design-taste-frontend`, `taste-copywriting`), `Motionsites-AI/claude-skill` (`motionsites-web-builder`, `cinematic-scroll-websites`, `walk-in`), `magicuidesign/magicui` (`skills/magic-ui`), `cloudai-x/threejs-skills` (18 Three.js skills), and `threeui.com` (Three.js/WebGL components & GLSL shaders).
