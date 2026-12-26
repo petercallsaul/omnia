@@ -61,7 +61,8 @@ export function asciiLower(token: string): string {
 
 ### B. RTL Logical Properties, BiDi `<bdi>`, Icon Mirroring & ICU MessageFormat
 - **CSS Logical Properties**: ALWAYS use `ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`, `border-s` (or CSS `margin-inline-start`, `padding-inline-end`, `inset-inline-start`) instead of `left`/`right`/`ml`/`mr`.
-- **BiDi Isolation**: Wrap user-generated strings (`username`, email, filenames, prices) embedded inside localized sentences with `<bdi>{userValue}</bdi>` so RTL/LTR runs never flip trailing punctuation.
+- **BiDi Isolation**: Wrap user-generated strings (`username`, email, filenames, prices) embedded inside localized sentences with `<bdi>{userValue}</bdi>` so RTL/LTR runs never flip trailing punctuation. For Arabic phone numbers (`+966 ...`), emails, and Latin URLs/brands in static markup, use a reusable `.ltr { direction: ltr; unicode-bidi: isolate; }` class so digits and `+` signs never scramble.
+- **Arabic Editorial Font Pairing**: For Arabic-first editorial and brand sites, pair an expressive display face (e.g., `El Messiri`) with a clean, legible body face (`IBM Plex Sans Arabic`) rather than falling back to system default fonts.
 - **Icon Mirroring Rules**:
   - **Mirror in RTL** (`rtl:scale-x-[-1]`): directional navigation arrows (`<-`, `->`), back/forward chevrons, text-alignment icons, progress bars advancing right-to-left.
   - **NEVER mirror in RTL**: clocks, circular refresh arrows, checkmarks, media play/pause/fast-forward (universal media convention), brand logos.

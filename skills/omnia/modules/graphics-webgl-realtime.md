@@ -123,6 +123,12 @@ canvas.addEventListener("webglcontextrestored", () => {
 ```
 - **Draw Calls**: Batch repeated meshes using `THREE.InstancedMesh` (1 draw call for 10,000 instances) or merge static geometries (`BufferGeometryUtils.mergeGeometries`) + texture atlases.
 
+### D. Interactive WebGL & Pure-Time Scene Choreography
+Standard patterns for flagship **Next.js + TypeScript + GSAP + WebGL** builds and procedural motion scenes:
+- **3D Voxel / Tile-Grid Intro with `Skip intro` Escape Hatch**: Extrude/assemble beveled tiles into a brand mark with directional rim lighting before fading into the hero. Always include an unobtrusive bottom-right **`Skip intro`** button so returning or impatient visitors are never locked out.
+- **Interactive Cursor Reveal / X-Ray Mask Over Photography**: Frame a foreground portrait between oversized split display typography and reveal an alternate stylized/metallic/wireframe layer inside a soft organic cursor-following mask. Keep a clean static portrait fallback on touch devices and under `prefers-reduced-motion: reduce`.
+- **Deterministic Pure-Time Scene Controller (`setT(t)`)**: Express procedural SVG/CSS/Canvas cinematic beats (camera pan/push transform, `clip-path` signature/ink write-on synchronized with a pen tip position, stamp bounce, soft drifting dust particles) purely as a function of normalized time `t` (`0..D`) using `ease(x)` and `seg(t, a, b)`. That guarantees identical playback live in the browser *and* during deterministic frame-by-frame MP4 rendering (e.g., HyperFrames / Playwright).
+
 ---
 
 ## 3. Pre-Merge Audit Gate Checklist
@@ -131,6 +137,7 @@ canvas.addEventListener("webglcontextrestored", () => {
 - [ ] **Zero GPU Leaks**: `ResourceTracker` disposes all geometries, materials, textures, and `WebGLRenderTarget`s on unmount; `ImageBitmap.close()` called post-upload; `renderer.info.memory` verified flat across route navigation.
 - [ ] **Draw Calls & Fill Rate**: Repeated instances use `InstancedMesh`/atlases; DPR capped at `<=2` (`Math.min(dpr, 2)`).
 - [ ] **Context Recovery**: Both `webglcontextlost` (`event.preventDefault()`) and `webglcontextrestored` (full shader/buffer/texture rebuild) wired and tested.
+- [ ] **Interactive Intro & Pure-Time Fallbacks**: Any 3D/WebGL intro includes a `Skip intro` escape hatch; cursor-mask reveals fall back cleanly on touch and `prefers-reduced-motion: reduce`; procedural `setT(t)` scenes are deterministic.
 
 ---
 

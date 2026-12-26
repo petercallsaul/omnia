@@ -177,6 +177,27 @@ export function useSafeGsapScope(scopeRef: React.RefObject<HTMLElement | null>, 
   - Pair exploded/macro frames with **hairline technical callout leader lines** and bottom **`tabular-nums` spec strips** separated by hairline top dividers (no chunky card boxes).
   - For luxury/editorial launches, contrast a tight sans/serif headline with an italic accent line in the single brand accent echoed naturally in the product's rim lighting.
 
+### G. Interactive Showcase, Navigation & Product Storytelling Patterns
+Standard patterns for **Next.js + TypeScript + GSAP + WebGL** showcase builds, editorial brand sites, and cinematic product-menu experiences:
+- **Flagship Interactive Stack**: Pair **Next.js + TypeScript** with **GSAP** (`ScrollTrigger`/timelines) and **WebGL** for flagship portfolios, editorial launches, and interactive product storytelling. Use lightweight CSS/WAAPI stacks for CRUD apps and dashboards.
+- **Navigation, Polarity & Transitions**:
+  - Centered translucent floating pill nav with a sliding active-section indicator, theme toggle, and one primary CTA.
+  - Layered topographic contour lines or fine paper-grain texture for tactile depth; wave/layered transitions bridging light-to-dark polarity bands.
+  - Oversized viewport-scale typographic scroll-wipe dividers (e.g., giant `WORK` zooming past into the next band).
+- **Interactive Proof & Architecture Showcases**:
+  - **Embedded Live RBAC / API Matrix**: Let visitors click roles (`No token`, `Customer`, `Lawyer`, `Admin`) inside a case-study card to inspect live `200 Allowed` vs `403 Not your role` endpoint responses instead of static bullet lists.
+  - **Exploded Isometric Layer Stack**: Spotlight UI -> API -> DB planes sequentially on scroll while dimming inactive layers.
+  - **Sticky Stacked Case-Study Cards** for flagship work paired with compact **hover-preview ledger rows** for secondary projects and segmented block bars for compact duration/curriculum timelines.
+- **Chapter-Based Culinary / Product Film Flow ("Every Scroll, a New Film")**:
+  - Shift the palette mood per full-viewport section chapter (e.g., warm cream -> caramel -> espresso -> deep green) with editorial serif display + *italic* single-accent headline contrast (`Small batch, / slow coffee.`).
+  - **Tactile Split / Break-Open Product Moments**: Split a hero object on scroll or let users tap an item (e.g., croissant/packaging) to reveal its interior, paired with a replay affordance (`Watch the pour again`).
+  - **Process-Synced Timer & Layer Breakdown**: Sync a pour/assembly clip with hairline-divided `tabular-nums` ingredient/spec rows (`36 g`, `4°C`, `made daily`).
+  - **Thumb-Zone Ordering Micro-Flow**: Bottom-anchored size/variant toggle, `tabular-nums` price, full-width primary add button, and compact header order badge opening a built-in drawer — always usable without waiting on animations.
+- **Low-Friction Contact & Native Progressive Enhancement**:
+  - **Conversational Mad-Libs Brief Form**: Inline fill-in-the-blank sentence (`Hi [Name], I'm [name]. I need [type] within [timeline]`) with dual zero-backend dispatch (`WhatsApp` / `Email`), one-click `Copy email`, and explicit privacy reassurance (`This site keeps nothing.`).
+  - **Native `<details>`/`<summary>` Accordions** with CSS-rotated `+` indicator for FAQs (zero JS required) and edge-to-edge oversized footer wordmarks.
+- **Adaptation Guardrail**: Borrow the **interaction mechanics**, not cliché colors — keep the project's cohesive neutral palette (never default AI purple glow) and preserve touch + `prefers-reduced-motion` fallbacks.
+
 ---
 
 ## 3. Pre-Merge Audit Gate Checklist
@@ -189,6 +210,7 @@ export function useSafeGsapScope(scopeRef: React.RefObject<HTMLElement | null>, 
 - [ ] **Multi-viewport inspection**: Checked in Playwright/DevTools at `390x844`, `768x1024`, and `1440x900` with `>=48x48dp` touch targets and `>=4.5:1` WCAG AA contrast.
 - [ ] **Hero composition**: Redundant eyebrow badge removed; hero visual pulled out of boxed card; 12-column grid edges aligned; single CTA accent echoed cleanly.
 - [ ] **ScrollTrigger QA**: Scroll animations verify start/end timing, mobile smoothness, zero browsing obstruction, and reduced-motion / low-end device fallbacks.
+- [ ] **Interactive Showcase & Contact Flows**: Next.js/GSAP/WebGL showcases keep cohesive palette discipline, touch + reduced-motion fallbacks, non-blocking ordering/navigation, and native `<details>` progressive enhancement where used.
 
 ---
 
