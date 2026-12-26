@@ -131,6 +131,8 @@ Standard patterns for flagship **Next.js + TypeScript + GSAP + WebGL** builds an
 - **Liquid / Melt Displacement Hover Shader**: Apply bounded UV/displacement distortion on pointer hover over editorial photography, damping smoothly back to crisp stillness on pointer leave (static crisp image on touch and reduced motion).
 - **3D Point-Cloud & Halftone Dot-Matrix Transforms**: Sample photography or silhouettes into instanced points or monochrome halftone dot grids with subtle cursor-depth parallax and clean static image fallback for low-end devices.
 - **Radial Particle Ring Dispersion**: Render dense circular particle halos (GPU `Points` / `InstancedMesh`) that scatter organically on pointer proximity and settle back via damped springs.
+- **Single-Subject Camera-Rig Scene Reuse**: For multi-chapter narrative decks, mount **one compressed WebGL canvas and shared GLB/rig**, interpolating camera position, target, FOV, and pose/morph tracks across chapters (`01..N`) instead of mounting multiple contexts or downloading separate per-section assets. Cuts VRAM, draw calls, and load time while keeping visual identity consistent.
+- **Iridescent Fresnel / Thin-Film Rim Shader**: On pitch-black canvases (`#000`), separate dark foreground 3D forms using a lightweight view-dependent Fresnel rim shader rather than expensive multi-pass bloom or cluttered background geometry.
 
 ---
 
@@ -141,6 +143,7 @@ Standard patterns for flagship **Next.js + TypeScript + GSAP + WebGL** builds an
 - [ ] **Draw Calls & Fill Rate**: Repeated instances use `InstancedMesh`/atlases; DPR capped at `<=2` (`Math.min(dpr, 2)`).
 - [ ] **Context Recovery**: Both `webglcontextlost` (`event.preventDefault()`) and `webglcontextrestored` (full shader/buffer/texture rebuild) wired and tested.
 - [ ] **Interactive Intro & Pure-Time Fallbacks**: Any 3D/WebGL intro includes a `Skip intro` escape hatch; cursor-mask reveals fall back cleanly on touch and `prefers-reduced-motion: reduce`; procedural `setT(t)` scenes are deterministic.
+- [ ] **Single-Context Chapter Reuse**: Multi-chapter 3D sites share one WebGL context and compressed rig/asset across chapters (no per-section duplicate contexts or heavy reloads).
 
 ---
 

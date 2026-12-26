@@ -206,6 +206,13 @@ Standard patterns for **Next.js + TypeScript + GSAP + WebGL** showcase builds, e
   - **Native `<details>`/`<summary>` Accordions** with CSS-rotated `+` indicator for FAQs (zero JS required) and edge-to-edge oversized footer wordmarks.
 - **Adaptation Guardrail**: Borrow the **interaction mechanics**, not cliché colors — keep the project's cohesive neutral palette (never default AI purple glow) and preserve touch + `prefers-reduced-motion` fallbacks.
 
+### H. Persistent-Subject Chapter Deck & Consistent HUD Architecture
+Standard pattern for multi-chapter dark/flagship landing decks where **visual consistency, zero jank, and fast load time** matter most:
+- **Single Persistent Subject Across Chapters**: Keep one shared foreground visual/3D rig mounted across all full-viewport chapters and re-frame camera angle/pose per chapter (e.g., front hero -> pointing at radial dial -> holding device -> macro close-up framing live data -> cradling trust orb -> top-down framing pricing -> calm CTA loop) rather than loading separate heavy assets per section.
+- **Locked Spatial HUD Grid**: Anchor the same 4 structural positions on every chapter so transitions feel seamless and consistent (`CLS = 0`): (1) top single-row nav with active-section dot indicator + one primary CTA, (2) left/center headline + concise copy, (3) optional bottom-left compact promise stub (`tabular-nums`/barcode-ticket motif for scannable takeaway), and (4) bottom-right circular `<  XX/YY  >` chapter pager with `BACK TO 01` loop action at the end.
+- **Data-Integrated Chapter Views**: Frame concise `tabular-nums` telemetry directly against the subject — radial portfolio/progress dials, aligned monospace live ticker rows with inline SVG sparklines, and **outcome-first pricing comparisons** (e.g., `"What should $10,000 earn in a year?"` driving hairline-bordered tier columns with single circular rate badges).
+- **Obsidian Canvas + Single Primary Accent**: Keep typography crisp monochrome white with hairline borders and reserve one strong primary accent exclusively for the main CTA and highlighted numeric stat (`6.2%`, `GET STARTED`).
+
 ---
 
 ## 3. Pre-Merge Audit Gate Checklist
@@ -219,6 +226,7 @@ Standard patterns for **Next.js + TypeScript + GSAP + WebGL** showcase builds, e
 - [ ] **Hero composition**: Redundant eyebrow badge removed; hero visual pulled out of boxed card; 12-column grid edges aligned; single CTA accent echoed cleanly.
 - [ ] **ScrollTrigger QA**: Scroll animations verify start/end timing, mobile smoothness, zero browsing obstruction, and reduced-motion / low-end device fallbacks.
 - [ ] **Interactive Showcase & Contact Flows**: Next.js/GSAP/WebGL showcases keep cohesive palette discipline, keyboard/touch + reduced-motion fallbacks (sliders, accordions, magnetic CTAs), non-blocking ordering/navigation, and native `<details>` progressive enhancement where used.
+- [ ] **Persistent Chapter Deck Consistency**: Multi-chapter showcases reuse shared hero/3D assets (no redundant per-section GLB downloads), lock persistent nav/pager/promise HUD positions (`CLS = 0`), and keep discrete `< XX/YY >` navigation alongside scroll.
 
 ---
 
